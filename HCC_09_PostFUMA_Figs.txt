@@ -1,0 +1,1074 @@
+## post-FUMA processing annotation of loci table
+
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(plotly)
+library(ggtext) 
+
+
+setwd("/Users/jakemann/Library/CloudStorage/OneDrive-UniversityofBirmingham/HCC_data/FUMA_res/")
+
+METAL_all_loci <- fread("/Users/jakemann/Library/CloudStorage/OneDrive-UniversityofBirmingham/HCC_data/FUMA_res/METAL_all/METAL_all_fuma_GenomicRiskLoci.txt")
+METAL_all_loci$source <- "METAL_all"
+
+METAL_EUR_loci <- fread("/Users/jakemann/Library/CloudStorage/OneDrive-UniversityofBirmingham/HCC_data/FUMA_res/METAL_EUR/METAL_EUR_fuma_GenomicRiskLoci.txt")
+METAL_EUR_loci$source <- "METAL_EUR"
+
+METAL_EAS_loci <- fread("/Users/jakemann/Library/CloudStorage/OneDrive-UniversityofBirmingham/HCC_data/FUMA_res/METAL_EAS/METAL_EAS_fuma_GenomicRiskLoci.txt")
+METAL_EAS_loci$source <- "METAL_EAS"
+
+mrmega_loci <- fread("/Users/jakemann/Library/CloudStorage/OneDrive-UniversityofBirmingham/HCC_data/FUMA_res/mrmega/mrmega_fuma_GenomicRiskLoci.txt")
+mrmega_loci$source <- "mrmega"
+
+loci_bind_37 <- rbind(METAL_all_loci, METAL_EUR_loci, METAL_EAS_loci, mrmega_loci)
+loci_bind_37 <- loci_bind_37[, GenomicLocus := .I]
+
+# need to convert to 38
+loci_pos_37 = subset(loci_bind_37, select = c(GenomicLocus, rsID, chr, pos))
+loci_pos_37 <- loci_pos_37 %>% dplyr::rename(BP = pos, CHR = chr, SNP = rsID)
+loci_pos_38 <-liftover(loci_pos_37, convert_ref_genome = "hg38", ref_genome = "hg19")
+loci_pos_38 = subset(loci_pos_38, select = -c(IMPUTATION_gen_build))
+loci_pos_38 <- loci_pos_38 %>% dplyr::rename(pos = BP, chr = CHR, rsID = SNP)
+loci_start_37 = subset(loci_bind_37, select = c(GenomicLocus, rsID, chr, start))
+loci_start_37 <- loci_start_37 %>% dplyr::rename(BP = start, CHR = chr, SNP = rsID)
+loci_start_38 <-liftover(loci_start_37, convert_ref_genome = "hg38", ref_genome = "hg19")
+loci_start_38 = subset(loci_start_38, select = -c(IMPUTATION_gen_build))
+loci_start_38 <- loci_start_38 %>% dplyr::rename(start = BP, chr = CHR, rsID = SNP)
+loci_end_37 = subset(loci_bind_37, select = c(GenomicLocus, rsID, chr, end))
+loci_end_37 <- loci_end_37 %>% dplyr::rename(BP = end, CHR = chr, SNP = rsID)
+loci_end_38 <-liftover(loci_end_37, convert_ref_genome = "hg38", ref_genome = "hg19")
+loci_end_38 = subset(loci_end_38, select = -c(IMPUTATION_gen_build))
+loci_end_38 <- loci_end_38 %>% dplyr::rename(end = BP, chr = CHR, rsID = SNP)
+loci_coord_38 <- merge(loci_pos_38, loci_start_38, by= c("GenomicLocus", "rsID", "chr"))
+loci_coord_38 <- merge(loci_coord_38, loci_end_38, by= c("GenomicLocus", "rsID", "chr"))
+loci_bind_37 = subset(loci_bind_37, select = -c(pos, start, end))
+loci_bind_37[, chr := as.integer(as.character(chr))]
+loci_coord_38[, chr := as.integer(as.character(chr))]
+loci_bind_38 <- merge(loci_coord_38, loci_bind_37, by= c("GenomicLocus", "rsID", "chr"))
+library(tidyr)
+loci_bind_38 <- loci_bind_38 %>% separate(col = uniqID, into = c("Chrom", "Old_pos", "ref", "alt"), sep = ":")
+loci_bind_38 = subset(loci_bind_38, select = -c(Chrom, Old_pos))
+loci_bind_38$chr2 <- loci_bind_38$chr
+loci_bind_38$pos2 <- loci_bind_38$pos
+loci_bind_38 <- loci_bind_38 %>% unite(col = "uniqID", chr2, pos2, ref, alt, sep = ":")
+fwrite(loci_bind_38, "loci_38.txt", sep = "\t", col.names = TRUE)
+loci_bind <- loci_bind_38
+
+# Split semicolon-separated SNPs and flatten into one vector
+loci_snps <- loci_bind$IndSigSNPs %>%
+  str_split(";") %>%
+  unlist() %>%
+  str_trim() %>%
+  unique()
+loci_snps <- data.table(SNP = loci_snps)
+fwrite(loci_snps, file = "loci_snps_VEP_input.txt", sep = "\t", col.names = FALSE)
+
+### --- run snps through VEP
+
+### --- import VEP results and get to unique vars
+
+VEP_res <- fread("VEP_loci_snps_12Nov25.txt")
+
+names(VEP_res)[names(VEP_res) == "#Uploaded_variation"] <- "SNP"
+
+# Convert BIOTYPE into a factor with specified levels
+biotype_levels <- c("nonsense_mediated_decay", "protein_coding")
+VEP_res$BIOTYPE <- factor(VEP_res$BIOTYPE, levels = biotype_levels)
+
+# Convert IMPACT into a factor with specified levels
+impact_levels <- c("HIGH", "MODERATE", "MODIFIER", "LOW")
+VEP_res$IMPACT <- factor(VEP_res$IMPACT, levels = impact_levels)
+
+# Convert am_class into a factor with specified levels
+am_class_levels <- c("likely_pathogenic", "ambiguous", "likely_benign")
+VEP_res$am_class <- factor(VEP_res$am_class, levels = am_class_levels)
+
+# get the protein coding variant
+VEP_res <- VEP_res %>% separate_wider_delim(HGVSp, delim = ":", names = c("protein", "Variant"), too_few = "align_start", too_many = "merge")
+VEP_res <- VEP_res %>% separate_wider_delim(Feature, delim = ".", names = c("transcript", "version"), too_few = "align_start", too_many = "merge")
+VEP_res$version <- as.numeric(VEP_res$version)
+
+# pull gnomad exome frequency if 1000G is blank
+VEP_res$EAF <- VEP_res$AF
+VEP_res <- VEP_res %>% mutate(EAF = ifelse(AF == "-", gnomADe_AF, AF))
+
+# simplify the table
+VEP_res = subset(VEP_res, select = c("SNP", "HGVSc", "SYMBOL", "Consequence", "IMPACT", "Variant", "version", "Protein_position", "EAF", "SIFT", "PolyPhen", "am_class", "CADD_PHRED"))
+
+# fix how synonymous variants appear
+VEP_res$Variant <- str_replace_all(VEP_res$Variant, "%3D", "=")
+
+## filter for coding variants or for duplicates based on old transcript versions
+VEP_res <- VEP_res %>%
+  group_by(SNP, SYMBOL) %>%
+  group_modify(~ {
+    if (any(!is.na(.x$Variant) & .x$Variant != "")) {
+      dplyr::filter(.x, !is.na(Variant) & Variant != "")
+    } else {
+      dplyr::arrange(.x, desc(version)) %>%
+        dplyr::slice(1)
+    }
+  }) %>%
+  ungroup()
+
+# pull out the most recent coding version, where there is also a SIFT score
+VEP_res <- VEP_res %>%
+  arrange(
+    SNP,
+    SYMBOL,
+    desc(Variant != "" & !is.na(Variant)),  # prioritize filled Variant
+    desc(version),                          # highest version first
+    SIFT == "-"                             # put "-" at the bottom
+  ) %>%
+  group_by(SNP, SYMBOL) %>%
+  slice(1) %>%
+  ungroup()
+
+### remove duplicates where one is in a transcript and the other is intergenic - removing the intergenic one
+
+# Step 1: Identify duplicated SNP
+duplicated_SNP <- VEP_res %>%
+  group_by(SNP) %>%
+  mutate(duplicated_SNP = n() > 1)
+unique_SNP = subset(duplicated_SNP, duplicated_SNP=="FALSE")
+duplicated_SNP = subset(duplicated_SNP, duplicated_SNP=="TRUE")
+filtered_rows <- duplicated_SNP %>%
+  filter(!(SYMBOL == "-" & duplicated_SNP) | SYMBOL != "-")
+VEP_filt <- rbind(unique_SNP, filtered_rows)
+
+## still have a few duplicates due to old transcript versions
+VEP_filt <- VEP_filt %>% group_by(SNP) %>% arrange(desc(version)) %>% slice(1)
+
+
+## now all are unique
+
+########## merge VEP back with the loci table
+
+#Make GenomicLocus unique 
+loci_bind$GenomicLocus = paste(loci_bind$GenomicLocus, "_", loci_bind$source, sep="")
+
+# Separate each IndSigSNP into its own row
+loci_expanded <- loci_bind %>%
+  mutate(IndSigSNPs = str_split(IndSigSNPs, ";")) %>%
+  tidyr::unnest(IndSigSNPs) %>%
+  mutate(IndSigSNPs = str_trim(IndSigSNPs))
+loci_expanded <- merge(loci_expanded, VEP_filt, by.x = "IndSigSNPs", by.y = "SNP", all.x = TRUE)
+
+setDT(loci_expanded)
+
+# --- 0️⃣ Replace "-" or "" with NA ---
+cols_to_norm <- c("SYMBOL", "Variant", "Consequence", "CADD_PHRED")
+for (col in cols_to_norm) {
+  loci_expanded[[col]][ loci_expanded[[col]] %in% c("", "-") ] <- NA
+}
+
+# --- 1️⃣ Ensure numeric CADD_PHRED ---
+loci_expanded[, CADD_PHRED := as.numeric(CADD_PHRED)]
+
+# --- 2️⃣ Build and clean annotation column ---
+loci_expanded[, annotation := paste(
+  coalesce(SYMBOL, "NA"),
+  coalesce(Variant, "NA"),
+  coalesce(Consequence, "NA"),
+  coalesce(as.character(CADD_PHRED), "NA"),
+  sep = ", "
+)]
+
+loci_expanded[, annotation := annotation |>
+  str_replace_all("-[, ]*", "") |>
+  str_replace_all("NA[, ]*", "") |>
+  str_replace_all(",\\s*,", ", ") |>
+  str_replace_all("\\s{2,}", " ") |>
+  str_replace_all("^,\\s*", "") |>
+  str_replace_all(",\\s*$", "") |>
+  str_trim()]
+
+loci_expanded[annotation == "", annotation := NA_character_]
+
+# --- 3️⃣ NEW STEP: keep top variant per gene within each locus ---
+loci_expanded <- loci_expanded[order(-CADD_PHRED)] %>%
+  group_by(GenomicLocus, SYMBOL) %>%
+  dplyr::slice(1) %>%
+  ungroup() %>%
+  as.data.table()
+
+# --- 4️⃣ Collapse by GenomicLocus + IndSigSNPs ---
+agg <- loci_expanded[, {
+  uniq_symbols <- unique(na.omit(SYMBOL))
+  if (length(uniq_symbols) > 1) {
+    .(annotation = paste(unique(na.omit(annotation)), collapse = "; "))
+  } else {
+    has_var <- which(!is.na(Variant))
+    best_idx <- if (length(has_var)) has_var[which.max(CADD_PHRED[has_var])] else which.max(CADD_PHRED)
+    .(annotation = annotation[best_idx])
+  }
+}, by = .(GenomicLocus, IndSigSNPs)]
+
+# --- 5️⃣ Keep original SNP order ---
+order_dt <- loci_expanded[, .(first_appearance = min(.I)), by = .(GenomicLocus, IndSigSNPs)]
+agg <- merge(agg, order_dt, by = c("GenomicLocus", "IndSigSNPs"), all.x = TRUE)
+
+# --- 6️⃣ Collapse per locus ---
+loci_collapsed <- agg[order(first_appearance), .(
+  IndSigSNPs_collapsed = paste(IndSigSNPs, collapse = ";"),
+  annotations_collapsed = paste(annotation, collapse = "; ")
+), by = GenomicLocus]
+
+# --- 7️⃣ Merge back metadata ---
+loci_meta <- unique(loci_expanded[, !"IndSigSNPs"])
+loci_final <- merge(loci_meta, loci_collapsed, by = "GenomicLocus", all.x = TRUE)
+
+# --- 9️⃣ Subset columns for final output ---
+final_cols <- c(
+  "GenomicLocus", "rsID", "chr", "pos", "p", "start", "end", "source",
+  "nSNPs", "nGWASSNPs", "nIndSigSNPs", "uniqID",
+  "IndSigSNPs_collapsed", "Variant", "annotations_collapsed"
+)
+
+loci_final_subset <- loci_final[, ..final_cols]
+
+# --- 10️⃣ Remove duplicate rows ---
+loci_final_subset <- unique(loci_final_subset)
+
+# Group by GenomicLocus, and for each group, pick the row with a Variant first (if any)
+loci_final_subset <- loci_final_subset %>%
+  group_by(source, GenomicLocus) %>%
+  arrange(desc(!is.na(Variant))) %>% 
+  dplyr::slice(1) %>%
+  ungroup() %>%
+  as.data.table()
+
+loci_final_subset = subset(loci_final_subset, p<=0.000004015)
+fwrite(loci_final_subset, "loci_final_subset_38.txt", sep = "\t")
+
+########
+############## manually annotate loci
+########
+genes_loci <- fread("Genes_loci.txt")
+
+genes_loci <- genes_loci %>%
+  group_by(Gene, chr) %>%
+  summarise(
+    start = min(start),
+    end = max(end),
+    .groups = 'drop' # This argument removes the grouping from the output
+  )
+
+library(fuzzyjoin)
+
+# Define the 5kb (5000 base pair) margin
+margin <- 5000
+
+# Perform the interval join
+merged_df <- genome_full_join(
+  x = loci_final_subset,
+  y = genes_loci,
+  by = c("chr" = "chr", "start" = "start", "end" = "end"),
+  maxgap = margin
+)
+merged_df = subset(merged_df, Gene !="")
+
+library(dplyr)
+library(tidyr)
+
+gene_annotated <- merged_df %>%
+  # keep relevant columns
+  select(Gene, chr.x, pos, start.x, end.x, rsID, p, source) %>%
+  filter(!is.na(Gene)) %>%
+  
+  # summarise per Gene + source
+  group_by(Gene, source) %>%
+  summarise(
+    chr   = first(chr.x),
+    pos   = first(pos),
+    start = min(start.x, na.rm = TRUE),
+    end   = max(end.x, na.rm = TRUE),
+    rsID  = rsID[which.min(p)],  # rsID for smallest p per Gene+source
+    p     = min(p, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  
+  # pivot to wide format (one column per source)
+  pivot_wider(
+    id_cols = c(Gene, chr, pos, start, end, rsID),
+    names_from = source,
+    values_from = p,
+    names_prefix = "p_"
+  ) %>%
+  
+  # now collapse across Gene in case duplicates remain
+  group_by(Gene) %>%
+  summarise(
+    chr   = first(chr),
+    pos   = first(pos),
+    start = min(start, na.rm = TRUE),
+    end   = max(end, na.rm = TRUE),
+    # identify which source had the smallest p
+    rsID  = {
+      p_values <- select(cur_data(), starts_with("p_"))
+      min_col <- which.min(unlist(p_values))
+      # match rsID from that source if available
+      rsID[1]
+    },
+    across(starts_with("p_"), ~ suppressWarnings(min(.x, na.rm = TRUE))),
+    .groups = "drop"
+  ) %>%
+  
+  # replace Inf (from all-NA groups) with NA
+  mutate(across(starts_with("p_"), ~ ifelse(is.infinite(.x), NA, .x))) %>%
+  
+  # arrange and reorder columns
+  arrange(chr, start) %>%
+  select(Gene, rsID, chr, start, end, 
+         p_mrmega, p_METAL_all, p_METAL_EUR, p_METAL_EAS)
+
+
+# add in uniqID
+rsID_uniqID = subset(loci_bind, select = c(rsID, uniqID)) %>% unique()
+gene_annotated = merge(gene_annotated, rsID_uniqID, by="rsID") %>% arrange(chr, start) %>% select(Gene, chr, start, end, uniqID, rsID, p_mrmega, p_METAL_all, p_METAL_EUR, p_METAL_EAS)
+
+
+# define the significance threshold
+p_cutoff <- 5e-8
+
+## need to merge for extra data with raw sumstats for final tables
+mrmega_res <- fread("/Users/jakemann/HCC_GWAS/sumstats/mrmega_sumstats_v2.txt.gz")
+mrmega_res <- mrmega_res[P<=5e-2]
+mrmega_res_annot = subset(mrmega_res, select = c("CHR", "BP", "SNP", "Effects", "beta", "se", "P", "P.value_ancestry_het", "P.value_residual_het", "EAF", "NEA", "EA"))
+
+# Step 1 — exact merge on rsID
+setDT(gene_annotated)
+setDT(mrmega_res_annot)
+
+merged_exact <- merge(
+  gene_annotated, mrmega_res_annot,
+  by.x = "rsID", by.y = "SNP",
+  all.x = TRUE
+)
+merged_exact[, match_type := "exact"]
+
+# Step 2 — get unmatched SNPs
+missing_rs <- merged_exact[is.na(P), .(rsID, Gene, chr, start, end, uniqID)]
+merged_exact = subset(merged_exact, P.value_ancestry_het !="")
+merged_exact = subset(merged_exact, select = -c(CHR, BP, match_type))
+unmatched_gene_annotated <- gene_annotated[!rsID %chin% merged_exact$rsID]
+
+
+# Step 3 — proximity lookup using ±10 kb window
+x <- missing_rs[, .(
+  CHR = as.integer(chr),
+  start = start - 100000,
+  end = end + 100000,
+  rsID, Gene, uniqID
+)]
+y <- mrmega_res_annot[, .(
+  CHR = as.integer(CHR),
+  start = BP,
+  end = BP,
+  Effects, beta, se, P,
+  `P.value_ancestry_het`,
+  `P.value_residual_het`,
+  EAF, NEA, EA
+)]
+
+# Ensure keys match for foverlaps
+setkey(x, CHR, start, end)
+setkey(y, CHR, start, end)
+
+# Find all possible overlaps within 10kb window
+lookup_matches <- foverlaps(x, y, type = "any", nomatch = 0)
+
+# Keep the match with smallest P per rsID (best signal)
+lookup_best <- lookup_matches[, .SD[which.min(P)], by = rsID]
+lookup_best = subset(lookup_best, select = c("rsID", "NEA", "EA", "Effects", "beta", "se", "P", "P.value_ancestry_het", "P.value_residual_het", "EAF"))
+
+unmatched_proximity <- merge(unmatched_gene_annotated, lookup_best, by="rsID")
+final_merged <- rbind(unmatched_proximity, merged_exact)
+final_merged[!is.na(p_mrmega) & (is.na(P) | p_mrmega < P), P := p_mrmega]
+final_merged = subset(final_merged, select = -c(p_mrmega))
+final_merged <- final_merged %>% dplyr::rename(P_MRMEGA = P)
+
+
+
+# repeat for METAL_all results
+METAL_all_res_annot <- fread("/Users/jakemann/HCC_GWAS/sumstats/METAL_all_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "P", "BETA", "SE"))
+METAL_all_res_annot <- METAL_all_res_annot[P<=5e-2]
+METAL_all_res_annot <- METAL_all_res_annot %>% rename(BETA_METAL = BETA, SE_METAL = SE)
+
+# separate matched and unmatched
+sumtab_METAL_all <- merge(final_merged, METAL_all_res_annot, by.x="rsID", by.y="SNP", all.x = TRUE)
+missing_rs_METAL_all <- sumtab_METAL_all[is.na(P)]
+missing_rs_METAL_all <- subset(missing_rs_METAL_all, select = -c(CHR, BP, P))
+sumtab_METAL_all = subset(sumtab_METAL_all, P !="")
+sumtab_METAL_all <- subset(sumtab_METAL_all, select = -c(CHR, BP))
+
+# Step 3 — proximity lookup using ±10 kb window
+x <- missing_rs_METAL_all[, .(
+  CHR = as.integer(chr),
+  start = start - 100000,
+  end = end + 100000,
+  rsID, Gene, uniqID
+)]
+y <- METAL_all_res_annot[, .(
+  CHR = as.integer(CHR),
+  start = BP,
+  end = BP, P, BETA_METAL, SE_METAL
+)]
+
+# Ensure keys match for foverlaps
+setkey(x, CHR, start, end)
+setkey(y, CHR, start, end)
+
+# Find all possible overlaps within 10kb window
+lookup_matches_METAL_all <- foverlaps(x, y, type = "any", nomatch = 0)
+
+# Keep the match with smallest P per rsID (best signal)
+lookup_best_METAL_all <- lookup_matches_METAL_all[, .SD[which.min(P)], by = rsID]
+lookup_best_METAL_all = subset(lookup_best_METAL_all, select = c("rsID", "P", "BETA_METAL", "SE_METAL"))
+unmatched_METAL_all <- merge(missing_rs_METAL_all, lookup_best_METAL_all, by="rsID")
+unmatched_METAL_all <- unmatched_METAL_all %>% rename(BETA_METAL = BETA_METAL.y, SE_METAL = SE_METAL.y)
+unmatched_METAL_all <- subset(unmatched_METAL_all, select = -c(BETA_METAL.x, SE_METAL.x))
+sumtab_METAL_all <- rbind(sumtab_METAL_all, unmatched_METAL_all)
+sumtab_METAL_all[!is.na(p_METAL_all) & (is.na(P) | p_METAL_all < P), P := p_METAL_all]
+sumtab_METAL_all = subset(sumtab_METAL_all, select = -c(p_METAL_all))
+sumtab_METAL_all <- sumtab_METAL_all %>% dplyr::rename(P_METAL_all = P)
+
+
+# repeat for METAL_EUR results
+METAL_EUR_res_annot <- fread("/Users/jakemann/HCC_GWAS/sumstats/METAL_EUR_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "P"))
+METAL_EUR_res_annot <- METAL_EUR_res_annot[P<=5e-2]
+
+# separate matched and unmatched
+sumtab_METAL_EUR <- merge(sumtab_METAL_all, METAL_EUR_res_annot, by.x="rsID", by.y="SNP", all.x = TRUE)
+missing_rs_METAL_EUR <- sumtab_METAL_EUR[is.na(P)]
+missing_rs_METAL_EUR <- subset(missing_rs_METAL_EUR, select = -c(CHR, BP, P))
+sumtab_METAL_EUR = subset(sumtab_METAL_EUR, P !="")
+sumtab_METAL_EUR <- subset(sumtab_METAL_EUR, select = -c(CHR, BP))
+
+# Step 3 — proximity lookup using ±10 kb window
+x <- missing_rs_METAL_EUR[, .(
+  CHR = as.integer(chr),
+  start = start - 100000,
+  end = end + 100000,
+  rsID, Gene, uniqID
+)]
+y <- METAL_EUR_res_annot[, .(
+  CHR = as.integer(CHR),
+  start = BP,
+  end = BP, P
+)]
+
+# Ensure keys match for foverlaps
+setkey(x, CHR, start, end)
+setkey(y, CHR, start, end)
+
+# Find all possible overlaps within 10kb window
+lookup_matches_METAL_EUR <- foverlaps(x, y, type = "any", nomatch = 0)
+
+# Keep the match with smallest P per rsID (best signal)
+lookup_best_METAL_EUR <- lookup_matches_METAL_EUR[, .SD[which.min(P)], by = rsID]
+lookup_best_METAL_EUR = subset(lookup_best_METAL_EUR, select = c("rsID", "P"))
+unmatched_METAL_EUR <- merge(missing_rs_METAL_EUR, lookup_best_METAL_EUR, by="rsID", all.x = TRUE)
+sumtab_METAL_EUR <- rbind(sumtab_METAL_EUR, unmatched_METAL_EUR)
+sumtab_METAL_EUR[!is.na(p_METAL_EUR) & (is.na(P) | p_METAL_EUR < P), P := p_METAL_EUR]
+sumtab_METAL_EUR = subset(sumtab_METAL_EUR, select = -c(p_METAL_EUR))
+sumtab_METAL_EUR <- sumtab_METAL_EUR %>% dplyr::rename(P_METAL_EUR = P)
+
+
+# repeat for METAL_EAS results
+METAL_EAS_res_annot <- fread("/Users/jakemann/HCC_GWAS/sumstats/METAL_EAS_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "P"))
+METAL_EAS_res_annot <- METAL_EAS_res_annot[P<=5e-2]
+
+# separate matched and unmatched
+sumtab_METAL_EAS <- merge(sumtab_METAL_EUR, METAL_EAS_res_annot, by.x="rsID", by.y="SNP", all.x = TRUE)
+missing_rs_METAL_EAS <- sumtab_METAL_EAS[is.na(P)]
+missing_rs_METAL_EAS <- subset(missing_rs_METAL_EAS, select = -c(CHR, BP, P))
+sumtab_METAL_EAS = subset(sumtab_METAL_EAS, P !="")
+sumtab_METAL_EAS <- subset(sumtab_METAL_EAS, select = -c(CHR, BP))
+
+# Step 3 — proximity lookup using ±10 kb window
+x <- missing_rs_METAL_EAS[, .(
+  CHR = as.integer(chr),
+  start = start - 100000,
+  end = end + 100000,
+  rsID, Gene, uniqID
+)]
+y <- METAL_EAS_res_annot[, .(
+  CHR = as.integer(CHR),
+  start = BP,
+  end = BP, P
+)]
+
+# Ensure keys match for foverlaps
+setkey(x, CHR, start, end)
+setkey(y, CHR, start, end)
+
+# Find all possible overlaps within 10kb window
+lookup_matches_METAL_EAS <- foverlaps(x, y, type = "any", nomatch = 0)
+
+# Keep the match with smallest P per rsID (best signal)
+lookup_best_METAL_EAS <- lookup_matches_METAL_EAS[, .SD[which.min(P)], by = rsID]
+lookup_best_METAL_EAS = subset(lookup_best_METAL_EAS, select = c("rsID", "P"))
+unmatched_METAL_EAS <- merge(missing_rs_METAL_EAS, lookup_best_METAL_EAS, by="rsID", all.x = TRUE)
+sumtab_METAL_EAS <- rbind(sumtab_METAL_EAS, unmatched_METAL_EAS)
+sumtab_METAL_EAS[!is.na(p_METAL_EAS) & (is.na(P) | p_METAL_EAS < P), P := p_METAL_EAS]
+sumtab_METAL_EAS = subset(sumtab_METAL_EAS, select = -c(p_METAL_EAS))
+sumtab_full <- sumtab_METAL_EAS %>% dplyr::rename(P_METAL_EAS = P)
+
+# Annotate a new column 'sig' if any p-value < 5e-8
+p_cols <- grep("^P_", colnames(sumtab_full), value = TRUE)
+sumtab_full <- sumtab_full %>%
+  mutate(sig = if_any(all_of(p_cols), ~ .x < 5e-8))
+sumtab_full <- sumtab_full %>%
+  mutate(sug = if_any(all_of(p_cols), ~ .x < 3e-6 & .x > 5e-8))
+
+
+
+
+setDT(sumtab_full)  # ensure it's a data.table
+
+# Step 1 — combine beta and se into a single column with 2 decimals
+sumtab_full[, `Beta(SE)_METAL` := paste0(
+  formatC(BETA_METAL, format = "f", digits = 3), " (",
+  formatC(SE_METAL, format = "f", digits = ), ")"
+)]
+
+sumtab_full[, `Beta(SE)_MR-MEGA` := paste0(
+  formatC(beta, format = "f", digits = 2), " (",
+  formatC(se, format = "f", digits = 2), ")"
+)]
+
+# Step 2 — format all P-value columns in X.Xe-X style, remove leading zero in exponent
+p_cols <- c("P_MRMEGA", "P_METAL_all", "P_METAL_EUR", "P_METAL_EAS",
+            "P.value_ancestry_het", "P.value_residual_het")
+
+for (col in p_cols) {
+  sumtab_full[, (col) := formatC(get(col), format = "e", digits = 2)]
+  sumtab_full[, (col) := sub("e([-+])0+", "e\\1", get(col))]
+}
+
+# Step 3 — rename P-value columns
+setnames(sumtab_full,
+         old = c("P_MRMEGA", "P_METAL_all", "P_METAL_EUR", "P_METAL_EAS",
+                 "P.value_ancestry_het", "P.value_residual_het"),
+         new = c("P(MR-MEGA)", "P(METAL-all)", "P(METAL-EUR)", "P(METAL-EAS)",
+                 "P(ANC-HET)", "P(RES-HET)"))
+
+# Step 4 — format EAF: 2 decimals if >= 0.01, otherwise scientific notation
+sumtab_full[, EAF := ifelse(EAF >= 0.01,
+                            formatC(EAF, format = "f", digits = 2),
+                            formatC(EAF, format = "e", digits = 2))]
+
+# Step 5 — remove beta and se columns since we have Beta(SE)
+sumtab_full[, c("BETA_METAL", "SE_METAL", "beta", "se") := NULL]
+
+# Define the list of genes considered "replicate"
+replicate_genes <- c(
+  "KIF1B", "EPHA2", "MTARC1", "WNT3A-WNT9A", "STAT4", "MOBP", "KLF15", "VEPH1",
+  "KIAA0232", "HSD17B13", "TLL1", "F11", "TERT", "HFE", "HLA", "CDK14", "DLC1",
+  "PFKFB3", "FRMD4A", "CD81", "NAV2", "TENM4", "FZD4", "PRMT8", "SERPINA1",
+  "TM6SF2", "IFNL3", "IFNL4", "APOE", "GRIK1", "DEPDC5", "PNPLA3"
+)
+
+# Add new column 'Status'
+sumtab_full[, Status := ifelse(Gene %in% replicate_genes, "Replicate", "Novel")]
+
+
+sumtab_full <- sumtab_full %>%
+  mutate(
+    uniqID = str_replace(uniqID, ":[^:]+:[^:]+$", paste0(":", NEA, ">", EA))
+  )
+
+
+sumtab_full <- subset(sumtab_full, select = -c(NEA, EA))
+
+# Step 6 — reorder columns for nicer display
+setcolorder(sumtab_full, c("rsID", "Gene", "chr", "start", "end", "uniqID", "Effects", "Beta(SE)_MR-MEGA",
+                           "P(MR-MEGA)", "Beta(SE)_METAL", "P(METAL-all)", "P(METAL-EUR)", "P(METAL-EAS)",
+                           "P(ANC-HET)", "P(RES-HET)", "EAF", "Status", "sig"))
+sumtab_full <- sumtab_full %>% arrange(chr, start)
+
+fwrite(sumtab_full, "sumtab_full.txt", sep = "\t", col.names = TRUE)
+
+# Subset where any main P-value < 5e-8
+sig_genes <- sumtab_full %>%
+  filter(sig=="TRUE") %>% select(-sig, -sug)
+fwrite(sig_genes, "sig_genes.txt", sep = "\t", col.names = TRUE)
+
+# Subset where any main P-value > 5e-8
+nonsig_genes <- sumtab_full %>%
+  filter(sug=="TRUE" & sig=="FALSE") %>% select(-sig, -sug)
+fwrite(nonsig_genes, "nonsig_genes.txt", sep = "\t", col.names = TRUE)
+
+
+####### - - - - -
+####### - - - - - ####### - - - - - make forest plots of specific variants
+####### - - - - -
+
+sig_genes <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/Results/sig_genes.txt")
+sig_genes_formatted <- sig_genes %>%
+  # Split uniqID into 4 columns: chr, pos, EA, NEA
+  separate(uniqID, into = c("chr", "pos", "EA", "NEA"), sep = ":", remove = FALSE) %>%
+  mutate(
+    MARKERNAME = rsID,
+    BETA = as.numeric(str_extract(`Beta(SE)`, "^-?[0-9.]+")),
+    SE = as.numeric(str_extract(`Beta(SE)`, "(?<=\\().+?(?=\\))")),
+    Study = "Overall"
+  ) %>%
+  select(MARKERNAME, EA, NEA, BETA, SE, Study)
+
+sig_genes <- sig_genes %>% select(rsID)
+
+
+nonsig_genes <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/Results/nonsig_genes.txt")
+nonsig_genes_formatted <- nonsig_genes %>%
+  # Split uniqID into 4 columns: chr, pos, EA, NEA
+  separate(uniqID, into = c("chr", "pos", "EA", "NEA"), sep = ":", remove = FALSE) %>%
+  mutate(
+    MARKERNAME = rsID,
+    BETA = as.numeric(str_extract(`Beta(SE)`, "^-?[0-9.]+")),
+    SE = as.numeric(str_extract(`Beta(SE)`, "(?<=\\().+?(?=\\))")),
+    Study = "Overall"
+  ) %>%
+  select(MARKERNAME, EA, NEA, BETA, SE, Study)
+nonsig_genes <- nonsig_genes %>% select(rsID)
+fm_genes <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/Results/fm_loci_tidy.txt")
+fm_genes <- fm_genes %>% rename(rsID = SNP) %>% select(rsID)
+
+target_rsid_tab <- rbind(sig_genes, nonsig_genes, fm_genes)
+target_rsid_tab <- target_rsid_tab %>% unique()
+
+library(data.table)
+library(dplyr)
+library(ggplot2)
+library(stringr)
+
+# === SETTINGS ===
+data_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/"
+output_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/forest_plots/"
+
+target_rsids <- target_rsid_tab$rsID
+
+# === STEP 1: Read all MRMEGA summary stats ===
+files <- list.files(data_dir, pattern = "_MRMEGA_v2.txt.gz$", full.names = TRUE)
+
+all_data <- lapply(files, function(f) {
+  dt <- fread(f, select = c("MARKERNAME", "EA", "NEA", "BETA", "SE"))
+  dt[, Study := str_remove(basename(f), "_MRMEGA_v2.txt.gz")]
+  return(dt)
+}) %>% bind_rows()
+
+# === STEP 2: Subset to target rsIDs ===
+subset_data <- all_data %>% filter(MARKERNAME %in% target_rsids)
+
+# === STEP 3: Harmonize alleles ===
+harmonized_data <- subset_data
+
+
+# === STEP 3b: Recode study names ===
+study_labels <- c(
+  bcm = "Hassan et al.",
+  CKBB = "CKBB",
+  Finngen = "Finngen",
+  intermountain = "Intermountain",
+  KoGES = "KoGES",
+  MVP_AFR = "MVP (AFR)",
+  MVP_AMR = "MVP (AMR)",
+  MVP_EUR = "MVP (EUR)",
+  plco = "PLCO",
+  UKBB = "UKBB",
+  AOU = "AllOfUs",
+  BBJ = "BBJ",
+  decode = "DeCODE",
+  Trepo = "Trepo et al.",
+  TPMI = "TPMI"
+)
+
+# Step: define the factor levels for consistent ordering
+study_order <- names(study_labels)  # the original file prefixes
+study_levels <- unname(study_labels) # the nicely formatted labels
+
+# Harmonize data: recode + factor
+harmonized_data <- harmonized_data %>%
+  mutate(Study = recode(Study, !!!study_labels),
+         Study = factor(Study, levels = study_levels))
+
+## plots arranged by BETA
+
+plots <- list()
+
+for (rs in target_rsids) {
+  df <- harmonized_data %>% filter(MARKERNAME == rs)
+  
+  # Add placeholders for missing studies
+  missing_studies <- setdiff(study_levels, df$Study)
+  if (length(missing_studies) > 0) {
+    df <- bind_rows(
+      df,
+      data.frame(
+        MARKERNAME = rs,
+        EA = NA,
+        NEA = NA,
+        BETA = NA,
+        SE = NA,
+        Study = missing_studies
+      )
+    )
+  }
+  
+  # Order by BETA (NA will go to the end)
+# Separate out 'Overall', order others by BETA, then append 'Overall' at bottom
+df_ordered <- df %>%
+  mutate(is_overall = Study == "Overall") %>%
+  arrange(is_overall, desc(BETA)) %>%
+  mutate(Study = factor(Study, levels = unique(Study)))
+
+
+df_ordered$Study <- factor(df_ordered$Study, levels = unique(df_ordered$Study))
+
+  
+gg <- ggplot(df_ordered, aes(x = BETA, y = Study)) +
+  geom_point(
+    aes(color = Study == "Overall"),  # highlight Overall
+    size = 3,
+    na.rm = TRUE
+  ) +
+  geom_errorbarh(
+    aes(
+      xmin = BETA - 1.96 * SE,
+      xmax = BETA + 1.96 * SE,
+      color = Study == "Overall"
+    ),
+    height = 0.2,
+    na.rm = TRUE
+  ) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_color_manual(values = c("FALSE" = "black", "TRUE" = "red"), guide = "none") +
+  labs(
+    title = paste0(rs),
+    x = "Effect size (Beta)",
+    y = "Study"
+  ) +
+  theme_minimal(base_size = 14)
+
+  
+  plots[[rs]] <- gg
+  ggsave(filename = paste0(output_dir, rs, "_forestplot_orderBETA.png"), plot = gg, width = 6, height = 5, dpi = 300)
+}
+
+
+
+
+
+
+####### - - - - -
+####### - - - - - ####### - - - - - locus zoom plots
+####### - - - - -
+
+## try subsetting sumstats by specific regions/loci to get locus zoom plots
+
+library(EnsDb.Hsapiens.v86)
+library(ensembldb)
+#install.packages("locuszoomr")
+library(locuszoomr)
+library(data.table)
+
+## plots from mrmega
+
+mrmega <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/mrmega_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "EA", "NEA", "beta", "se", "P", "EAF"))
+mrmega <- as.data.frame(mrmega)
+mrmega <- mrmega %>% dplyr::rename("chrom" = "CHR", "pos" = "BP", "rsid" = "SNP", "p" = "P")
+
+PNPLA3 <- locus(data = mrmega, gene = 'PNPLA3', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+PNPLA3 <- link_LD(PNPLA3, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+PNPLA3 <- link_recomb(PNPLA3)
+pdf("PNPLA3_locus_plot.pdf", width = 6, height = 4)
+locus_plot(PNPLA3, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "PNPLA3")
+dev.off()
+
+## plots from METAL_all
+
+
+METAL_all <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_all_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_all <- as.data.frame(METAL_all)
+METAL_all <- METAL_all %>% dplyr::rename("chrom" = "CHR", "pos" = "BP", "rsid" = "SNP", "p" = "P")
+
+ADH5 <- locus(data = METAL_all, index_snp="rs6822348", flank = 5e5, ens_db = "EnsDb.Hsapiens.v86")
+ADH5 <- link_LD(ADH5, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+ADH5 <- link_recomb(ADH5)
+pdf("ADH5_locus_plot.pdf", width = 6, height = 4)
+locus_plot(ADH5, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = c("ADH5", "ADH4", "ADH1B"))
+dev.off()
+
+ADH4 <- locus(data = METAL_all, index_snp="rs6822348", flank = 5e5, ens_db = "EnsDb.Hsapiens.v86")
+ADH4 <- link_LD(ADH4, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+ADH4 <- link_recomb(ADH4)
+pdf("ADH4_locus_plot.pdf", width = 6, height = 4)
+locus_plot(ADH4, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = c("ADH4", "ADH1B"))
+dev.off()
+
+MTTP <- locus(data = METAL_all, index_snp="rs112850336", flank = 5e5, ens_db = "EnsDb.Hsapiens.v86")
+MTTP <- link_LD(MTTP, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+MTTP <- link_recomb(MTTP)
+pdf("MTTP_locus_plot.pdf", width = 6, height = 4)
+locus_plot(MTTP, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = c("MTTP"))
+dev.off()
+
+MTTP <- locus(data = METAL_all, gene = 'MTTP', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+MTTP <- link_LD(MTTP, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+MTTP <- link_recomb(MTTP)
+pdf("MTTP_locus_plot.pdf", width = 6, height = 4)
+locus_plot(MTTP, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "MTTP")
+dev.off()
+
+ADH5 <- locus(data = METAL_all, gene = 'ADH5', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+ADH5 <- link_LD(ADH5, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+ADH5 <- link_recomb(ADH5)
+pdf("ADH5_locus_plot.pdf", width = 6, height = 4)
+locus_plot(ADH5, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "ADH5")
+dev.off()
+
+
+MAP3K9 <- locus(data = METAL_all, gene = 'MAP3K9', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+MAP3K9 <- link_LD(MAP3K9, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+MAP3K9 <- link_recomb(MAP3K9)
+pdf("MAP3K9_locus_plot.pdf", width = 6, height = 4)
+locus_plot(MAP3K9, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "MAP3K9")
+dev.off()
+
+MYC <- locus(data = METAL_all, seqname="8", xrange=c(127655127, 128955127), ens_db = "EnsDb.Hsapiens.v86")
+MYC <- link_LD(MYC, token = "###", pop=c("CEU"))
+MYC <- link_recomb(MYC)
+pdf("MYC_locus_plot.pdf", width = 6, height = 4)
+locus_plot(MYC, labels = c("index"), label_y = c(4, -5), filter_gene_biotype = "protein_coding", highlight = "MYC")
+dev.off()
+
+EPHA2 <- locus(data = METAL_all, gene = 'EPHA2', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+EPHA2 <- link_LD(EPHA2, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+EPHA2 <- link_recomb(EPHA2)
+pdf("EPHA2_locus_plot.pdf", width = 6, height = 4)
+locus_plot(EPHA2, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "EPHA2")
+dev.off()
+
+GCKR <- locus(data = METAL_all, gene = 'GCKR', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+GCKR <- link_LD(GCKR, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+GCKR <- link_recomb(GCKR)
+pdf("GCKR_locus_plot.pdf", width = 6, height = 4)
+locus_plot(GCKR, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "GCKR")
+dev.off()
+
+ADH4 <- locus(data = METAL_all, gene = 'ADH1C', flank = 5e5, ens_db = "EnsDb.Hsapiens.v86")
+ADH4 <- link_LD(ADH4, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+ADH4 <- link_recomb(ADH4)
+pdf("ADH4_locus_plot.pdf", width = 6, height = 4)
+locus_plot(ADH4, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = c("ADH4", "ADH1B"))
+dev.off()
+
+MEN1 <- locus(data = METAL_all, gene = 'MEN1', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+MEN1 <- link_LD(MEN1, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+MEN1 <- link_recomb(MEN1)
+pdf("MEN1_locus_plot.pdf", width = 6, height = 4)
+locus_plot(MEN1, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "MEN1")
+dev.off()
+
+RAB11B  <- locus(data = METAL_all, gene = 'RAB11B', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+RAB11B  <- link_LD(RAB11B , token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+RAB11B  <- link_recomb(RAB11B )
+pdf("RAB11B _locus_plot.pdf", width = 6, height = 4)
+locus_plot(RAB11B , labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "RAB11B ")
+dev.off()
+
+## plots from METAL_EAS
+
+METAL_EAS <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EAS_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_EAS <- as.data.frame(METAL_EAS)
+METAL_EAS <- METAL_EAS %>% dplyr::rename("chrom" = "CHR", "pos" = "BP", "rsid" = "SNP", "p" = "P")
+
+STAT4 <- locus(data = METAL_EAS, gene = 'STAT4', flank = 1e5, ens_db = "EnsDb.Hsapiens.v86")
+STAT4 <- link_LD(STAT4, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+STAT4 <- link_recomb(STAT4)
+pdf("STAT4_locus_plot.pdf", width = 6, height = 4)
+locus_plot(STAT4, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "STAT4")
+dev.off()
+
+
+## plots from METAL_EUR
+
+METAL_EUR <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EUR_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_EUR <- as.data.frame(METAL_EUR)
+METAL_EUR <- METAL_EUR %>% dplyr::rename("chrom" = "CHR", "pos" = "BP", "rsid" = "SNP", "p" = "P")
+
+GABPB2 <- locus(data = METAL_EUR, gene = 'GABPB2', flank = 2e5, ens_db = "EnsDb.Hsapiens.v86")
+GABPB2 <- link_LD(GABPB2, token = "###", pop=c("GBR","FIN","IBS","CHB","JPT","ASW","MXL","CHS","KHV","TSI","CEU"))
+GABPB2 <- link_recomb(GABPB2)
+pdf("GABPB2_locus_plot.pdf", width = 6, height = 4)
+locus_plot(GABPB2, labels = c("index"), filter_gene_biotype = "protein_coding", highlight = "GABPB2")
+dev.off()
+
+
+
+### get separate data for ADH and MTTP SNPs
+mrmega <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/mrmega_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "EA", "NEA", "beta", "se", "P", "EAF", "Effects"))
+mrmega_res = subset(mrmega, SNP=="rs112850336" | SNP=="rs6822348")
+fwrite(mrmega_res, "ADH_MTTP_mrmega.txt", sep="\t")
+
+METAL_all <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_all_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_all_res = subset(METAL_all, SNP=="rs112850336" | SNP=="rs6822348")
+fwrite(METAL_all_res, "ADH_MTTP_METAL_all.txt", sep="\t")
+
+METAL_EUR <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EUR_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_EUR_res = subset(METAL_EUR, SNP=="rs112850336" | SNP=="rs6822348")
+fwrite(METAL_EUR_res, "ADH_MTTP_METAL_EUR.txt", sep="\t")
+
+METAL_EAS <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EAS_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_EAS_res = subset(METAL_EAS, SNP=="rs112850336" | SNP=="rs6822348")
+fwrite(METAL_EAS_res, "ADH_MTTP_METAL_EAS.txt", sep="\t")
+
+rm()
+
+## make forest plots for these two variants
+
+library(data.table)
+library(dplyr)
+library(ggplot2)
+library(stringr)
+
+# === SETTINGS ===
+data_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/"
+output_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/forest_plots/"
+
+target_rsids <- c("rs112850336", "rs6822348")
+
+# === STEP 1: Read all MRMEGA summary stats ===
+files <- list.files(data_dir, pattern = "_MRMEGA_v2.txt.gz$", full.names = TRUE)
+
+all_data <- lapply(files, function(f) {
+  dt <- fread(f, select = c("MARKERNAME", "EA", "NEA", "BETA", "SE"))
+  dt[, Study := str_remove(basename(f), "_MRMEGA_v2.txt.gz")]
+  return(dt)
+}) %>% bind_rows()
+
+# === STEP 2: Subset to target rsIDs ===
+subset_data <- all_data %>% dplyr::filter(MARKERNAME %in% target_rsids)
+
+# === STEP 3: Harmonize alleles ===
+harmonized_data <- subset_data
+
+
+# === STEP 3b: Recode study names ===
+study_labels <- c(
+  bcm = "Hassan et al.",
+  CKBB = "CKBB",
+  Finngen = "Finngen",
+  intermountain = "Intermountain",
+  KoGES = "KoGES",
+  MVP_AFR = "MVP (AFR)",
+  MVP_AMR = "MVP (AMR)",
+  MVP_EUR = "MVP (EUR)",
+  plco = "PLCO",
+  UKBB = "UKBB",
+  AOU = "AllOfUs",
+  BBJ = "BBJ",
+  decode = "DeCODE",
+  Trepo = "Trepo et al.",
+  TPMI = "TPMI"
+)
+
+# Step: define the factor levels for consistent ordering
+study_order <- names(study_labels)  # the original file prefixes
+study_levels <- unname(study_labels) # the nicely formatted labels
+
+# Harmonize data: recode + factor
+harmonized_data <- harmonized_data %>%
+  mutate(Study = recode(Study, !!!study_labels),
+         Study = factor(Study, levels = study_levels))
+
+## plots arranged by BETA
+
+plots <- list()
+
+for (rs in target_rsids) {
+  df <- harmonized_data %>% dplyr::filter(MARKERNAME == rs)
+  
+  # Add placeholders for missing studies
+  missing_studies <- setdiff(study_levels, df$Study)
+  if (length(missing_studies) > 0) {
+    df <- bind_rows(
+      df,
+      data.frame(
+        MARKERNAME = rs,
+        EA = NA,
+        NEA = NA,
+        BETA = NA,
+        SE = NA,
+        Study = missing_studies
+      )
+    )
+  }
+  
+  # Order by BETA (NA will go to the end)
+# Separate out 'Overall', order others by BETA, then append 'Overall' at bottom
+df_ordered <- df %>%
+  mutate(is_overall = Study == "Overall") %>%
+  arrange(is_overall, desc(BETA)) %>%
+  mutate(Study = factor(Study, levels = unique(Study)))
+
+
+df_ordered$Study <- factor(df_ordered$Study, levels = unique(df_ordered$Study))
+
+  
+gg <- ggplot(df_ordered, aes(x = BETA, y = Study)) +
+  geom_point(
+    aes(color = Study == "Overall"),  # highlight Overall
+    size = 3,
+    na.rm = TRUE
+  ) +
+  geom_errorbarh(
+    aes(
+      xmin = BETA - 1.96 * SE,
+      xmax = BETA + 1.96 * SE,
+      color = Study == "Overall"
+    ),
+    height = 0.2,
+    na.rm = TRUE
+  ) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_color_manual(values = c("FALSE" = "black", "TRUE" = "red"), guide = "none") +
+  labs(
+    title = paste0(rs),
+    x = "Effect size (Beta)",
+    y = "Study"
+  ) +
+  theme_minimal(base_size = 14)
+
+  
+  plots[[rs]] <- gg
+  ggsave(filename = paste0(output_dir, rs, "_forestplot_orderBETA.png"), plot = gg, width = 6, height = 5, dpi = 300)
+}
+
+##### prioritise nonsig genes based on pLI
+
+nonsig <- fread("/Users/jakemann/Documents/HCC_GWAS/FinalTabsFigs/nonsig_genes.txt")
+gnomad_dat <- fread("/Users/jakemann/Library/CloudStorage/OneDrive-UniversityofBirmingham/HCC_data/gnomad.v4.1.constraint_metrics.tsv")
+
+gnomad_dat <- gnomad_dat %>% dplyr::filter(gene %in% nonsig$Gene)
+gnomad_dat = subset(gnomad_dat, lof.pLI >= 0.99)
+pli_genes <- as.data.table(unique(gnomad_dat$gene))
+fwrite(pli_genes, "pli_genes.txt")
+

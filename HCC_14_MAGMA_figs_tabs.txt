@@ -1,0 +1,492 @@
+## MAGMA post-run figures
+## prep all data in R
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/")
+libdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+.libPaths(c("/rds/projects/m/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+library(fs)
+library(data.table)
+library(tidyverse)
+library(tidyverse)
+library(R.utils)
+library(data.table)
+library(ggplot2)
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(data.table)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(data.table)
+library(tidyverse)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(susieR)
+library(plotly)
+library(ggtext)    
+library(ggrepel)
+setDTthreads(threads = 32)
+
+
+
+MAGMA_all_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/MAGMA_meta_ALL.genes.out")
+
+## get gene names
+library(biomaRt)
+
+# Connect to Ensembl
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+# Suppose you have a vector of Entrez IDs
+entrez_ids <- c(MAGMA_all_res$GENE)
+
+# Query gene symbols
+gene_info <- getBM(attributes = c("entrezgene_id", "hgnc_symbol", "external_gene_name"),filters = "entrezgene_id",values = entrez_ids, mart = mart)
+
+gene_info <- gene_info %>% dplyr::rename(Gene_name = external_gene_name)
+MAGMA_all_res <- MAGMA_all_res %>% dplyr::rename(entrezgene_id = GENE)
+MAGMA_all_res <- merge(gene_info, MAGMA_all_res, by="entrezgene_id")
+MAGMA_all_res <- as.data.table(MAGMA_all_res)
+
+# Example: MAGMA_all_res already loaded
+# Columns: GENE, CHR, START, STOP, NSNPS, NPARAM, N, DATASETS, ZSTAT, P
+
+# Compute gene midpoint
+MAGMA_all_res[, BP := (START + STOP)/2]
+
+# Sort and compute cumulative position
+MAGMA_all_res <- MAGMA_all_res[order(CHR, BP)]
+chrom_lengths <- MAGMA_all_res[, .(chr_len = max(BP, na.rm = TRUE)), by = CHR]
+chrom_lengths[, chr_start := cumsum(shift(chr_len, fill = 0))]
+MAGMA_all_res <- merge(MAGMA_all_res, chrom_lengths[, .(CHR, chr_start)], by = "CHR")
+MAGMA_all_res[, pos := BP + chr_start]
+
+# Chromosome labels for x-axis
+axis_df <- MAGMA_all_res[, .(center = mean(pos)), by = CHR]
+
+# Bonferroni threshold for 18417 genes
+alpha <- 0.05 / nrow(MAGMA_all_res)
+MAGMA_all_res$q <- p.adjust(MAGMA_all_res$P, method = "BH")
+
+# Subset genes to label
+top_genes <- MAGMA_all_res[q<= .01]
+
+# Manhattan plot
+p <- ggplot(MAGMA_all_res, aes(x = pos, y = -log10(P))) +
+  geom_point(aes(color = as.factor(CHR %% 2)), size = 0.7) +
+  geom_text_repel(
+    data = top_genes,
+    aes(label = Gene_name),
+    size = 3,
+    max.overlaps = 20,
+    box.padding = 0.3,
+    point.padding = 0.5
+  ) +
+  scale_color_manual(values = c("steelblue3", "grey60")) +
+  scale_x_continuous(label = axis_df$CHR, breaks = axis_df$center) +
+  geom_hline(yintercept = -log10(alpha), color = "red", linetype = "dashed") +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank()
+  ) +
+  labs(
+    x = "Chromosome",
+    y = expression(-log[10](P)),
+    title = "MAGMA Gene-based Manhattan Plot (Top Genes Labeled)"
+  )
+
+ggsave(filename = "MAGMA_all_Manhattan.png", plot = p,width = 12,height = 6,dpi = 600)
+
+## repeat for EUR
+
+
+
+MAGMA_EUR_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_meta_EUR.genes.out")
+
+## get gene names
+library(biomaRt)
+
+# Connect to Ensembl
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+# Suppose you have a vector of Entrez IDs
+entrez_ids <- c(MAGMA_EUR_res$GENE)
+
+# Query gene symbols
+gene_info <- getBM(attributes = c("entrezgene_id", "hgnc_symbol", "external_gene_name"),filters = "entrezgene_id",values = entrez_ids, mart = mart)
+
+gene_info <- gene_info %>% dplyr::rename(Gene_name = external_gene_name)
+MAGMA_EUR_res <- MAGMA_EUR_res %>% dplyr::rename(entrezgene_id = GENE)
+MAGMA_EUR_res <- merge(gene_info, MAGMA_EUR_res, by="entrezgene_id")
+MAGMA_EUR_res <- as.data.table(MAGMA_EUR_res)
+
+# Example: MAGMA_EUR_res already loaded
+# Columns: GENE, CHR, START, STOP, NSNPS, NPARAM, N, DATASETS, ZSTAT, P
+
+# Compute gene midpoint
+MAGMA_EUR_res[, BP := (START + STOP)/2]
+
+# Sort and compute cumulative position
+MAGMA_EUR_res <- MAGMA_EUR_res[order(CHR, BP)]
+chrom_lengths <- MAGMA_EUR_res[, .(chr_len = max(BP, na.rm = TRUE)), by = CHR]
+chrom_lengths[, chr_start := cumsum(shift(chr_len, fill = 0))]
+MAGMA_EUR_res <- merge(MAGMA_EUR_res, chrom_lengths[, .(CHR, chr_start)], by = "CHR")
+MAGMA_EUR_res[, pos := BP + chr_start]
+
+# Chromosome labels for x-axis
+axis_df <- MAGMA_EUR_res[, .(center = mean(pos)), by = CHR]
+
+# Bonferroni threshold for 18417 genes
+alpha <- 0.05 / nrow(MAGMA_EUR_res)
+MAGMA_EUR_res$q <- p.adjust(MAGMA_EUR_res$P, method = "BH")
+
+# Subset genes to label
+top_genes <- MAGMA_EUR_res[q<= .01]
+
+# Manhattan plot
+p <- ggplot(MAGMA_EUR_res, aes(x = pos, y = -log10(P))) +
+  geom_point(aes(color = as.factor(CHR %% 2)), size = 0.7) +
+  geom_text_repel(
+    data = top_genes,
+    aes(label = Gene_name),
+    size = 3,
+    max.overlaps = 20,
+    box.padding = 0.3,
+    point.padding = 0.5
+  ) +
+  scale_color_manual(values = c("steelblue3", "grey60")) +
+  scale_x_continuous(label = axis_df$CHR, breaks = axis_df$center) +
+  geom_hline(yintercept = -log10(alpha), color = "red", linetype = "dashed") +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank()
+  ) +
+  labs(
+    x = "Chromosome",
+    y = expression(-log[10](P)),
+    title = "MAGMA Gene-based Manhattan Plot (Top Genes Labeled)"
+  )
+
+ggsave(filename = "MAGMA_EUR_Manhattan.png", plot = p,width = 12,height = 6,dpi = 600)
+
+
+### repeat for EAS
+
+
+
+MAGMA_EAS_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_meta_EAS.genes.out")
+
+## get gene names
+library(biomaRt)
+
+# Connect to Ensembl
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+# Suppose you have a vector of Entrez IDs
+entrez_ids <- c(MAGMA_EAS_res$GENE)
+
+# Query gene symbols
+gene_info <- getBM(attributes = c("entrezgene_id", "hgnc_symbol", "external_gene_name"),filters = "entrezgene_id",values = entrez_ids, mart = mart)
+
+gene_info <- gene_info %>% dplyr::rename(Gene_name = external_gene_name)
+MAGMA_EAS_res <- MAGMA_EAS_res %>% dplyr::rename(entrezgene_id = GENE)
+MAGMA_EAS_res <- merge(gene_info, MAGMA_EAS_res, by="entrezgene_id")
+MAGMA_EAS_res <- as.data.table(MAGMA_EAS_res)
+
+# Example: MAGMA_EAS_res already loaded
+# Columns: GENE, CHR, START, STOP, NSNPS, NPARAM, N, DATASETS, ZSTAT, P
+
+# Compute gene midpoint
+MAGMA_EAS_res[, BP := (START + STOP)/2]
+
+# Sort and compute cumulative position
+MAGMA_EAS_res <- MAGMA_EAS_res[order(CHR, BP)]
+chrom_lengths <- MAGMA_EAS_res[, .(chr_len = max(BP, na.rm = TRUE)), by = CHR]
+chrom_lengths[, chr_start := cumsum(shift(chr_len, fill = 0))]
+MAGMA_EAS_res <- merge(MAGMA_EAS_res, chrom_lengths[, .(CHR, chr_start)], by = "CHR")
+MAGMA_EAS_res[, pos := BP + chr_start]
+
+# Chromosome labels for x-axis
+axis_df <- MAGMA_EAS_res[, .(center = mean(pos)), by = CHR]
+
+# Bonferroni threshold for 18417 genes
+alpha <- 0.05 / nrow(MAGMA_EAS_res)
+MAGMA_EAS_res$q <- p.adjust(MAGMA_EAS_res$P, method = "BH")
+
+# Subset genes to label
+top_genes <- MAGMA_EAS_res[q<= .01]
+
+# Manhattan plot
+p <- ggplot(MAGMA_EAS_res, aes(x = pos, y = -log10(P))) +
+  geom_point(aes(color = as.factor(CHR %% 2)), size = 0.7) +
+  geom_text_repel(
+    data = top_genes,
+    aes(label = Gene_name),
+    size = 3,
+    max.overlaps = 20,
+    box.padding = 0.3,
+    point.padding = 0.5
+  ) +
+  scale_color_manual(values = c("steelblue3", "grey60")) +
+  scale_x_continuous(label = axis_df$CHR, breaks = axis_df$center) +
+  geom_hline(yintercept = -log10(alpha), color = "red", linetype = "dashed") +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank()
+  ) +
+  labs(
+    x = "Chromosome",
+    y = expression(-log[10](P)),
+    title = "MAGMA Gene-based Manhattan Plot (Top Genes Labeled)"
+  )
+
+ggsave(filename = "MAGMA_EAS_Manhattan.png", plot = p,width = 12,height = 6,dpi = 600)
+
+## make a summary tab
+
+MAGMA_all_res_subset <- MAGMA_all_res %>% filter(q<.05)
+MAGMA_all_res_subset$analysis <- "all"
+MAGMA_EUR_res_subset <- MAGMA_EUR_res %>% filter(q<.05)
+MAGMA_EUR_res_subset$analysis <- "EUR"
+MAGMA_EAS_res_subset <- MAGMA_EAS_res %>% filter(q<.05)
+MAGMA_EAS_res_subset$analysis <- "EAS"
+MAGMA_sumtab <- rbind(MAGMA_all_res_subset, MAGMA_EUR_res_subset, MAGMA_EAS_res_subset)
+MAGMA_sumtab = subset(MAGMA_sumtab, select = c(Gene_name, CHR, START, STOP, NSNPS, DATASETS, P, q, analysis))
+MAGMA_sumtab$analysis <- factor(MAGMA_sumtab$analysis, levels = c("all", "EUR", "EAS"), ordered = TRUE)
+MAGMA_sumtab <- MAGMA_sumtab %>% arrange(analysis, CHR, START)
+MAGMA_sumtab$range <- paste(MAGMA_sumtab$START, MAGMA_sumtab$STOP, sep="-")
+MAGMA_sumtab$Region <- paste(MAGMA_sumtab$CHR, MAGMA_sumtab$range, sep=":")
+MAGMA_sumtab = subset(MAGMA_sumtab, select = c(Gene_name, Region, NSNPS, DATASETS, P, q, analysis))
+MAGMA_sumtab <- MAGMA_sumtab %>% rename(Gene = Gene_name, nSNPs = NSNPS, nDatasets = DATASETS, Q = q, Analysis = analysis)
+fwrite(MAGMA_sumtab, "MAGMA_sumtab.txt", sep="\t")
+
+#### gene set meta-analysis
+
+## all
+library(data.table)
+# Find the first line that does NOT start with #
+first_line <- grep("^[^#]", readLines("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/MAGMA_sets_all.gsa.out"))[1]
+
+# Import starting from that line
+sets_all_res <- fread(
+  "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/MAGMA_sets_all.gsa.out",
+  skip = first_line - 1
+)
+sets_all_res$P_adj <- p.adjust(sets_all_res$P, method = "bonferroni")
+sets_all_res <- sets_all_res %>% arrange(P)
+fwrite(sets_all_res, "MAGMA_set_all_res.txt", sep="\t")
+
+
+## EUR
+library(data.table)
+# Find the first line that does NOT start with #
+first_line <- grep("^[^#]", readLines("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/MAGMA_sets_EUR.gsa.out"))[1]
+
+# Import starting from that line
+sets_EUR_res <- fread(
+  "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/MAGMA_sets_EUR.gsa.out",
+  skip = first_line - 1
+)
+sets_EUR_res$P_adj <- p.adjust(sets_EUR_res$P, method = "bonferroni")
+sets_EUR_res <- sets_EUR_res %>% arrange(P)
+fwrite(sets_EUR_res, "MAGMA_set_EUR_res.txt", sep="\t")
+
+## EAS
+library(data.table)
+# Find the first line that does NOT start with #
+first_line <- grep("^[^#]", readLines("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/MAGMA_sets_EAS.gsa.out"))[1]
+
+# Import starting from that line
+sets_EAS_res <- fread(
+  "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/MAGMA_sets_EAS.gsa.out",
+  skip = first_line - 1
+)
+sets_EAS_res$P_adj <- p.adjust(sets_EAS_res$P, method = "bonferroni")
+sets_EAS_res <- sets_EAS_res %>% arrange(P)
+fwrite(sets_EAS_res, "MAGMA_set_EAS_res.txt", sep="\t")
+
+
+
+
+
+
+
+
+
+
+
+library(dplyr)
+library(readr)
+library(purrr)
+
+# Directory containing cohort GSA files
+gsa_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_output/GSA_per_cohort"
+
+# List of cohorts
+cohorts_all <- c(
+  "AOU","MVP_EUR","MVP_AFR","MVP_AMR","KoGES","BBJ","Finngen",
+  "plco","bcm","CKBB","UKBB","decode","intermountain","Trepo","TPMI"
+)
+
+# Build vector of paths to the .gsa.out files
+files <- file.path(gsa_dir, paste0(cohorts_all, "_GSA.gsa.out"))
+
+# Read all gene-set results, adding a cohort column
+read_gsa <- function(f, cohort) {
+  df <- read_table2(f, comment = "#", col_types = cols())
+  df$cohort <- cohort
+  df
+}
+
+all_results <- map2_df(files, cohorts_all, read_gsa)
+all_results <- all_results %>% filter(str_starts(VARIABLE, regex("^(GOMF|GOBP|GOCC|REACTOME|KEGG|HALLMARK)")))
+
+# Inspect
+# head(all_results)
+
+# Must have: VARIABLE, BETA, SE
+# MAGMA outputs column names: "VARIABLE", "NSNPS", "NGENES", "BETA", "SE", "P"
+stopifnot(all(c("VARIABLE", "BETA", "SE") %in% colnames(all_results)))
+
+# Meta-analysis function: inverse variance weighted
+meta_ivw <- function(beta, se) {
+  w <- 1 / (se^2)
+  beta_meta <- sum(w * beta) / sum(w)
+  se_meta <- sqrt(1 / sum(w))
+  z_meta <- beta_meta / se_meta
+  p_meta <- 2 * pnorm(-abs(z_meta))
+  tibble(BETA_meta = beta_meta, SE_meta = se_meta,
+         Z_meta = z_meta, P_meta = p_meta)
+}
+
+# Perform meta-analysis by VARIABLE
+meta_all_results <- all_results %>%
+  group_by(VARIABLE) %>%
+  summarise(meta_ivw(BETA, SE), .groups = "drop") %>%
+  arrange(P_meta)
+
+head(meta_all_results)
+meta_all_results$P_adj <- p.adjust(meta_all_results$P_meta, method = "BH")
+fwrite(meta_all_results, "MAGMA_set_all_res.txt", sep="\t")
+
+### repeat for EUR
+
+# List of cohorts
+cohorts_EUR <- c(
+  "MVP_EUR","Finngen",
+  "bcm","UKBB","decode","intermountain","Trepo"
+)
+
+# Build vector of paths to the .gsa.out files
+files <- file.path(gsa_dir, paste0(cohorts_EUR, "_GSA.gsa.out"))
+
+# Read EUR gene-set results, adding a cohort column
+read_gsa <- function(f, cohort) {
+  df <- read_table2(f, comment = "#", col_types = cols())
+  df$cohort <- cohort
+  df
+}
+
+EUR_results <- map2_df(files, cohorts_EUR, read_gsa)
+EUR_results <- EUR_results %>% filter(str_starts(VARIABLE, regex("^(GOMF|GOBP|GOCC|REACTOME|KEGG|HALLMARK)")))
+
+# Inspect
+# head(EUR_results)
+
+# Must have: VARIABLE, BETA, SE
+# MAGMA outputs column names: "VARIABLE", "NSNPS", "NGENES", "BETA", "SE", "P"
+stopifnot(all(c("VARIABLE", "BETA", "SE") %in% colnames(EUR_results)))
+
+# Meta-analysis function: inverse variance weighted
+meta_ivw <- function(beta, se) {
+  w <- 1 / (se^2)
+  beta_meta <- sum(w * beta) / sum(w)
+  se_meta <- sqrt(1 / sum(w))
+  z_meta <- beta_meta / se_meta
+  p_meta <- 2 * pnorm(-abs(z_meta))
+  tibble(BETA_meta = beta_meta, SE_meta = se_meta,
+         Z_meta = z_meta, P_meta = p_meta)
+}
+
+# Perform meta-analysis by VARIABLE
+meta_EUR_results <- EUR_results %>%
+  group_by(VARIABLE) %>%
+  summarise(meta_ivw(BETA, SE), .groups = "drop") %>%
+  arrange(P_meta)
+
+head(meta_EUR_results)
+meta_EUR_results$P_adj <- p.adjust(meta_EUR_results$P_meta, method = "BH")
+fwrite(meta_EUR_results, "MAGMA_set_EUR_res.txt", sep="\t")
+
+### repeat for EAS
+# List of cohorts
+cohorts_EAS <- c(
+  "BBJ","KoGES","CKBB",
+  "TPMI"
+)
+
+# Build vector of paths to the .gsa.out files
+files <- file.path(gsa_dir, paste0(cohorts_EAS, "_GSA.gsa.out"))
+
+# Read EAS gene-set results, adding a cohort column
+read_gsa <- function(f, cohort) {
+  df <- read_table2(f, comment = "#", col_types = cols())
+  df$cohort <- cohort
+  df
+}
+
+EAS_results <- map2_df(files, cohorts_EAS, read_gsa)
+EAS_results <- EAS_results %>% filter(str_starts(VARIABLE, regex("^(GOMF|GOBP|GOCC|REACTOME|KEGG|HALLMARK)")))
+
+# Inspect
+# head(EAS_results)
+
+# Must have: VARIABLE, BETA, SE
+# MAGMA outputs column names: "VARIABLE", "NSNPS", "NGENES", "BETA", "SE", "P"
+stopifnot(all(c("VARIABLE", "BETA", "SE") %in% colnames(EAS_results)))
+
+# Meta-analysis function: inverse variance weighted
+meta_ivw <- function(beta, se) {
+  w <- 1 / (se^2)
+  beta_meta <- sum(w * beta) / sum(w)
+  se_meta <- sqrt(1 / sum(w))
+  z_meta <- beta_meta / se_meta
+  p_meta <- 2 * pnorm(-abs(z_meta))
+  tibble(BETA_meta = beta_meta, SE_meta = se_meta,
+         Z_meta = z_meta, P_meta = p_meta)
+}
+
+# Perform meta-analysis by VARIABLE
+meta_EAS_results <- EAS_results %>%
+  group_by(VARIABLE) %>%
+  summarise(meta_ivw(BETA, SE), .groups = "drop") %>%
+  arrange(P_meta)
+
+head(meta_EAS_results)
+meta_EAS_results$P_adj <- p.adjust(meta_EAS_results$P_meta, method = "BH")
+fwrite(meta_EAS_results, "MAGMA_set_EAS_res.txt", sep="\t")
+
+
+
+
+

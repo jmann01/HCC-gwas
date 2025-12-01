@@ -1,0 +1,201 @@
+## prep for MR-MEGA - using total N
+setDTthreads(threads = 32)
+cols_to_keep <- c("MARKERNAME", "EA", "NEA", "EAF", "N", "CHROMOSOME", "POSITION", "BETA", "SE")
+
+## AOU
+AOU<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/AOUmun38.txt.gz", fill=TRUE)
+AOU <- AOU %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+AOU$N <- "1470"
+setcolorder(AOU, cols_to_keep)
+AOU <- AOU[, ..cols_to_keep]
+fwrite(AOU, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/AOU_MRMEGA.txt.gz", sep = "\t")
+rm(AOU)
+
+# MVP
+MVP_EUR<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/MVP_EURmun38.txt.gz", fill=TRUE)
+MVP_EUR[, c("OR", "CI_LOWER", "CI_UPPER") := NULL]
+MVP_EUR <- MVP_EUR %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+MVP_EUR$N <- "450439"
+setcolorder(MVP_EUR, cols_to_keep)
+MVP_EUR <- MVP_EUR[, ..cols_to_keep]
+fwrite(MVP_EUR, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/MVP_EUR_MRMEGA.txt.gz", sep = "\t")
+rm(MVP_EUR)
+
+# MVP_AMR
+MVP_AMR<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/MVP_AMRmun38.txt.gz", fill=TRUE)
+MVP_AMR[, c("OR", "CI_LOWER", "CI_UPPER") := NULL]
+MVP_AMR <- MVP_AMR %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+MVP_AMR$N <- "59776"
+setcolorder(MVP_AMR, cols_to_keep)
+MVP_AMR <- MVP_AMR[, ..cols_to_keep]
+fwrite(MVP_AMR, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/MVP_AMR_MRMEGA.txt.gz", sep = "\t")
+rm(MVP_AMR)
+
+# MVP_AFR
+MVP_AFR<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/MVP_AFRmun38.txt.gz", fill=TRUE)
+MVP_AFR[, c("OR", "CI_LOWER", "CI_UPPER") := NULL]
+MVP_AFR <- MVP_AFR %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+MVP_AFR$N <- "121653"
+setcolorder(MVP_AFR, cols_to_keep)
+MVP_AFR <- MVP_AFR[, ..cols_to_keep]
+fwrite(MVP_AFR, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/MVP_AFR_MRMEGA.txt.gz", sep = "\t")
+rm(MVP_AFR)
+
+
+# KoGES
+KoGES<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/KoGESmun38.txt.gz", fill=TRUE)
+KoGES <- KoGES %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+KoGES$N <- "72298"
+setcolorder(KoGES, cols_to_keep)
+KoGES <- KoGES[, ..cols_to_keep]
+fwrite(KoGES, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/KoGES_MRMEGA.txt.gz", sep = "\t")
+rm(KoGES)
+
+# BBJ
+BBJ<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/BBJmun38.txt.gz", fill=TRUE)
+BBJ <- BBJ %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+BBJ$N <- "197611"
+setcolorder(BBJ, cols_to_keep)
+BBJ <- BBJ[, ..cols_to_keep]
+fwrite(BBJ, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/BBJ_MRMEGA.txt.gz", sep = "\t")
+rm(BBJ)
+
+# Finngen
+Finngen<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/Finngenmun38.txt.gz", fill=TRUE)
+Finngen <- Finngen %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+Finngen$N <- "287590"
+setcolorder(Finngen, cols_to_keep)
+Finngen <- Finngen[, ..cols_to_keep]
+fwrite(Finngen, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/Finngen_MRMEGA.txt.gz", sep = "\t")
+rm(Finngen)
+
+# plco
+plco<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/plcomun38.txt.gz", fill=TRUE)
+plco <- plco %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+plco$N <- "56564"
+setcolorder(plco, cols_to_keep)
+plco <- plco[, ..cols_to_keep]
+fwrite(plco, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/plco_MRMEGA.txt.gz", sep = "\t")
+rm(plco)
+
+# bcm
+bcm<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/bcmmun38.txt.gz", fill=TRUE)
+bcm <- bcm %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+bcm$N <- "4779"
+setcolorder(bcm, cols_to_keep)
+bcm <- bcm[, ..cols_to_keep]
+fwrite(bcm, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/bcm_MRMEGA.txt.gz", sep = "\t")
+rm(bcm)
+
+# CKBB
+CKBB<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/CKBBmun38.txt.gz", fill=TRUE)
+CKBB <- CKBB %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+CKBB$N <- "76020"
+setcolorder(CKBB, cols_to_keep)
+CKBB <- CKBB[, ..cols_to_keep]
+fwrite(CKBB, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/CKBB_MRMEGA.txt.gz", sep = "\t")
+rm(CKBB)
+
+# UKBB
+UKBB<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/UKBBmun38.txt.gz", fill=TRUE)
+UKBB[, c("OR") := NULL]
+UKBB <- UKBB %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+UKBB <- UKBB %>% filter(is.finite(SE))
+UKBB$N <- "396743"
+setcolorder(UKBB, cols_to_keep)
+UKBB <- UKBB[, ..cols_to_keep]
+fwrite(UKBB, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/UKBB_MRMEGA.txt.gz", sep = "\t")
+rm(UKBB)
+
+# decode
+decode<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/decodemun38.txt.gz", fill=TRUE)
+decode[, c("OR") := NULL]
+decode <- decode %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+decode <- decode %>% filter(is.finite(SE))
+decode$N <- "396820"
+setcolorder(decode, cols_to_keep)
+decode <- decode[, ..cols_to_keep]
+fwrite(decode, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/decode_MRMEGA.txt.gz", sep = "\t")
+rm(decode)
+
+# intermountain
+intermountain<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/intermountainmun38.txt.gz", fill=TRUE)
+intermountain[, c("OR") := NULL]
+intermountain <- intermountain %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+intermountain <- intermountain %>% filter(is.finite(SE))
+intermountain$N <- "26414"
+setcolorder(intermountain, cols_to_keep)
+intermountain <- intermountain[, ..cols_to_keep]
+fwrite(intermountain, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/intermountain_MRMEGA.txt.gz", sep = "\t")
+rm(intermountain)
+
+# Trepo
+Trepo<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/Trepomun38.txt.gz", fill=TRUE)
+Trepo[, c("OR", "CI_LOWER", "CI_UPPER") := NULL]
+Trepo <- Trepo %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+Trepo <- Trepo %>% filter(is.finite(SE))
+Trepo$N <- "4040"
+setcolorder(Trepo, cols_to_keep)
+Trepo <- Trepo[, ..cols_to_keep]
+fwrite(Trepo, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/Trepo_MRMEGA.txt.gz", sep = "\t")
+rm(Trepo)
+
+# TPMI
+TPMI<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/TPMImun38.txt.gz", fill=TRUE)
+TPMI <- TPMI %>% dplyr::rename(MARKERNAME = SNP, CHROMOSOME = CHR, POSITION = BP, NEA = A1, EA = A2, EAF = FRQ, BETA = BETA, SE = SE)
+TPMI$N <- "290880"
+setcolorder(TPMI, cols_to_keep)
+TPMI <- TPMI[, ..cols_to_keep]
+fwrite(TPMI, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/TPMI_MRMEGA.txt.gz", sep = "\t")
+rm(TPMI)
+
+
+
+
+############ ------------
+############ ------------ ############ ------------ check the data
+############ ------------
+
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/")
+
+# Load required libraries
+library(data.table)
+library(dplyr)
+
+# Set directory path where the .txt.gz files are located
+data_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/"
+file_list <- list.files(data_dir, pattern = "\\_MRMEGA.txt.gz$", full.names = TRUE)
+
+# Initialize empty list to store summaries
+summary_list <- list()
+
+# Loop through files
+for (file in file_list) {
+  # Read in the file using fread
+  dat <- fread(file)
+  
+  # Compute summary stats
+  summary_stats <- dat %>%
+    summarise(
+      File = basename(file),
+      Num_Rows = n(),
+      Beta_Min = min(BETA, na.rm = TRUE),
+      Beta_Max = max(BETA, na.rm = TRUE),
+      Beta_Median = median(BETA, na.rm = TRUE),
+      SE_Min = min(SE, na.rm = TRUE),
+      SE_Max = max(SE, na.rm = TRUE),
+      SE_Median = median(SE, na.rm = TRUE),
+      EAF_Min = min(EAF, na.rm = TRUE),
+      EAF_Max = max(EAF, na.rm = TRUE),
+      EAF_Median = median(EAF, na.rm = TRUE),
+      N = median(N, na.rm = TRUE)
+    )
+  
+  # Store
+  summary_list[[file]] <- summary_stats
+}
+
+# Combine all summaries into a data frame
+summary_table <- bind_rows(summary_list)
+
+

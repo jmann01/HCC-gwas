@@ -1,0 +1,186 @@
+## MungeSumstats infers the effect allele will always be the A2 allele
+
+### munge sumstats
+setwd("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw")
+libdir <- paste(Sys.getenv('HOME'), "R/library", getRversion(), Sys.getenv('BB_APPS_BASE'), sep = "/")
+.libPaths(c("/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+#setwd("/rds/projects/m/mannjp-mann-lab/Rtempdir")
+#system("wget https://www.bioconductor.org/packages/release/data/annotation/src/contrib/SNPlocs.Hsapiens.dbSNP155.GRCh38_0.99.24.tar.gz")
+#system("wget https://bioconductor.org/packages/release/data/annotation/src/contrib/BSgenome.Hsapiens.NCBI.GRCh38_1.3.1000.tar.gz")
+#install.packages("/rds/projects/m/mannjp-mann-lab/Rtempdir/SNPlocs.Hsapiens.dbSNP155.GRCh38_0.99.24.tar.gz", repos = NULL, type = "source", lib = tempdir)
+#install.packages("/rds/projects/m/mannjp-mann-lab/Rtempdir/BSgenome.Hsapiens.NCBI.GRCh38_1.3.1000.tar.gz", repos = NULL, type = "source", lib = tempdir)
+#install.packages(fs)
+#install.packages("data.table")
+#BiocManager::install("MungeSumstats")
+
+
+
+library(fs)
+library(data.table)
+library(tidyverse)
+library(tidyverse)
+library(R.utils)
+library(data.table)
+library(ggplot2)
+library(MungeSumstats)
+options(timeout=2000)
+setDTthreads(threads = 32) 
+
+# AOU
+# already has FRQ # but needs rsIDs
+AOU_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/AOU.txt.gz", fill=TRUE)
+# keep all frequencies and biallelic, but drop indels
+MungeSumstats::format_sumstats(AOU_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE,  force_new=TRUE, ref_genome = "GRCh38", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/AOUmun38.txt.gz")
+rm(AOU_pre)
+gc(verbose = TRUE)
+
+# MVP_EUR
+# already has FRQ # including calculation of beta
+MVP_EUR_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/MVP_EUR.txt", fill=TRUE)
+MVP_EUR_pre[, c("ea", "af", "num_samples", "case_af", "num_cases", "num_controls", "r2", "q_pval", "i2", "direction") := NULL]
+MVP_EUR_pre <- MVP_EUR_pre %>% separate_wider_delim(ci, delim = ",", names = c("ci_lower", "ci_upper"), too_few = "align_start", too_many = "merge")
+MVP_EUR_pre <- MVP_EUR_pre %>% dplyr::rename(FRQ = control_af, SNP=SNP_ID, odds_ratio=or)
+# keep all frequencies and biallelic, but drop indels
+MungeSumstats::format_sumstats(MVP_EUR_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = FALSE, impute_se = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/MVP_EURmun38.txt.gz")
+rm(MVP_EUR_pre)
+gc(verbose = TRUE)
+
+# MVP_AMR
+# already has FRQ # including calculation of beta
+MVP_AMR_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/MVP_AMR.txt", fill=TRUE)
+MVP_AMR_pre[, c("ea", "af", "num_samples", "case_af", "num_cases", "num_controls", "r2", "q_pval", "i2", "direction") := NULL]
+MVP_AMR_pre <- MVP_AMR_pre %>% separate_wider_delim(ci, delim = ",", names = c("ci_lower", "ci_upper"), too_few = "align_start", too_many = "merge")
+MVP_AMR_pre <- MVP_AMR_pre %>% dplyr::rename(FRQ = control_af, SNP=SNP_ID, odds_ratio=or)
+# keep all frequencies and biallelic, but drop indels
+MungeSumstats::format_sumstats(MVP_AMR_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = FALSE, impute_se = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/MVP_AMRmun38.txt.gz")
+rm(MVP_AMR_pre)
+gc(verbose = TRUE)
+
+# MVP_AFR
+# already has FRQ # including calculation of beta
+MVP_AFR_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/MVP_AFR.txt", fill=TRUE)
+MVP_AFR_pre[, c("ea", "af", "num_samples", "case_af", "num_cases", "num_controls", "r2", "q_pval", "i2", "direction") := NULL]
+MVP_AFR_pre <- MVP_AFR_pre %>% separate_wider_delim(ci, delim = ",", names = c("ci_lower", "ci_upper"), too_few = "align_start", too_many = "merge")
+MVP_AFR_pre <- MVP_AFR_pre %>% dplyr::rename(FRQ = control_af, SNP=SNP_ID, odds_ratio=or)
+# keep all frequencies and biallelic, but drop indels
+MungeSumstats::format_sumstats(MVP_AFR_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = FALSE, impute_se = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/MVP_AFRmun38.txt.gz")
+rm(MVP_AFR_pre)
+gc(verbose = TRUE)
+
+# KoGES
+# inc liftover to 38 # already has FRQ
+KoGES_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/KoGES.gz", fill=TRUE)
+KoGES_pre[, c("nearest_genes", "case_af", "tstat") := NULL]
+KoGES_pre <- KoGES_pre %>% dplyr::rename(FRQ = control_af, SE = sebeta)
+MungeSumstats::format_sumstats(KoGES_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh38", ref_genome = "GRCh37", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/KoGESmun38.txt.gz")
+rm(KoGES_pre)
+gc(verbose = TRUE)
+
+
+#### --- not yet run 
+
+# BBJ
+# inc liftover to 38 # already has FRQ
+BBJ_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/BBJ.gz", fill=TRUE)
+BBJ_pre[, c("odds_ratio", "ci_lower", "ci_upper", "variant_id") := NULL]
+BBJ_pre <- BBJ_pre %>% dplyr::rename(FRQ = effect_allele_frequency, BP = base_pair_location, CHR = chromosome, alt = effect_allele, ref = other_allele)
+MungeSumstats::format_sumstats(BBJ_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh38", ref_genome = "GRCh37", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/BBJmun38.txt.gz")
+rm(BBJ_pre)
+gc(verbose = TRUE)
+
+# Finngen
+# already has FRQ
+Finngen_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/Finngen.gz", fill=TRUE)
+Finngen_pre[, c("nearest_genes", "mlogp", "af_alt", "af_alt_cases") := NULL]
+Finngen_pre <- Finngen_pre %>% dplyr::rename(FRQ = af_alt_controls, BP = pos, CHR = "#chrom")
+MungeSumstats::format_sumstats(Finngen_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/Finngenmun38.txt.gz")
+rm(Finngen_pre)
+gc(verbose = TRUE)
+
+# plco
+# already has FRQ
+plco_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/plco.tsv", fill=TRUE)
+plco_pre[, c("FREQ_East_Asian", "BETA_East_Asian_all", "SE_East_Asian_all", "P_East_Asian_all", "N_East_Asian_all", "PHet_East_Asian_all", "N_European_all", "PHet_European_all") := NULL]
+plco_pre <- plco_pre %>% dplyr::rename(FRQ = FREQ_European, alt = Tested_Allele, ref = Other_Allele, beta = BETA_European_all, SE = SE_European_all, pval = P_European_all)
+MungeSumstats::format_sumstats(plco_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/plcomun38.txt.gz")
+rm(plco_pre)
+gc(verbose = TRUE)
+
+# bcm
+# inc liftover to 38 # already has FRQ
+bcm_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/bcm.txt", fill=TRUE)
+bcm_pre[, c("SNP") := NULL]
+bcm_pre <- bcm_pre %>% dplyr::rename(FRQ = EAF, alt = Effect_allele, ref = Reference_allele, SNP = RS)
+MungeSumstats::format_sumstats(bcm_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh38", ref_genome = "GRCh37", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/bcmmun38.txt.gz")
+rm(bcm_pre)
+gc(verbose = TRUE)
+
+# CKBB
+# inc liftover to 38 # already has FRQ
+CKBB_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/CKBB.tsv", fill=TRUE)
+CKBB_pre <- CKBB_pre %>% dplyr::rename(FRQ = effect_allele_frequency, alt = effect_allele, ref = other_allele, SNP = variant_id, BP = base_pair_location)
+MungeSumstats::format_sumstats(CKBB_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh38", ref_genome = "GRCh37", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/CKBBmun38.txt.gz")
+rm(CKBB_pre)
+gc(verbose = TRUE)
+
+# UKBB
+# already has FRQ # need imputation of beta and SE
+UKBB_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/UKBB.txt", fill=TRUE, select = c("rsName", "Chrom", "Pos", "Amaj", "Amin", "Effect", "Pval", "MAF_PC"))
+UKBB_pre <- UKBB_pre %>% dplyr::rename(FRQ = MAF_PC, ref=Amaj, alt=Amin, SNP=rsName, OR = Effect)
+UKBB_pre <- UKBB_pre[!(OR == 1.0 & Pval == 1.0)]
+UKBB_pre$FRQ = UKBB_pre$FRQ/100
+MungeSumstats::format_sumstats(UKBB_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = FALSE, impute_se = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/UKBBmun38.txt.gz")
+rm(UKBB_pre)
+gc(verbose = TRUE)
+
+# decode
+# already has FRQ # need imputation of beta and SE
+decode_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/decode.txt", fill=TRUE, select = c("rsName", "Chrom", "Pos", "Amaj", "Amin", "Effect", "Pval", "MAF_PC"))
+decode_pre <- decode_pre %>% dplyr::rename(FRQ = MAF_PC, ref=Amaj, alt=Amin, SNP=rsName, OR = Effect)
+decode_pre <- decode_pre[!(OR == 1.0 & Pval == 1.0)]
+decode_pre$FRQ = decode_pre$FRQ/100
+MungeSumstats::format_sumstats(decode_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = FALSE, impute_se = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/decodemun38.txt.gz")
+rm(decode_pre)
+gc(verbose = TRUE)
+
+# intermountain
+# already has FRQ # need imputation of beta and SE
+intermountain_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/intermountain.txt", fill=TRUE, select = c("rsName", "Chrom", "Pos", "Amaj", "Amin", "Effect", "Pval", "MAF_PC"))
+intermountain_pre <- intermountain_pre %>% dplyr::rename(FRQ = MAF_PC, ref=Amaj, alt=Amin, SNP=rsName, OR = Effect)
+intermountain_pre <- intermountain_pre[!(OR == 1.0 & Pval == 1.0)]
+intermountain_pre$FRQ = intermountain_pre$FRQ/100
+MungeSumstats::format_sumstats(intermountain_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = FALSE, impute_se = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/intermountainmun38.txt.gz")
+rm(intermountain_pre)
+gc(verbose = TRUE)
+
+# Trepo
+# need calculation of beta and SE # needs FRQ
+Trepo_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/Trepo.gz", fill=TRUE, select = c("p_value", "chromosome", "base_pair_location", "effect_allele","other_allele", "odds_ratio", "ci_lower", "ci_upper", "variant_id"))
+Trepo_pre <- Trepo_pre %>% dplyr::rename(ref= other_allele, alt= effect_allele, SNP= variant_id, BP = base_pair_location)
+MungeSumstats::format_sumstats(Trepo_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = FALSE, impute_se = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/Trepomun_temp.txt.gz")
+rm(Trepo_pre)
+gc(verbose = TRUE)
+Trepo_v1<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/Trepomun_temp.txt.gz", fill=TRUE)
+UKBB<-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/UKBBmun38.txt.gz", fill=TRUE)
+# use UKBB EAF
+Trepo_EAF <- Trepo_v1 %>%
+  inner_join(UKBB %>% select(SNP, CHR, BP, A1, A2, FRQ),
+             by = c("SNP", "CHR", "BP", "A1", "A2"))
+rm(UKBB)
+fwrite(Trepo_EAF, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/Trepomun38.txt.gz", sep = "\t")
+rm(Trepo_v1)
+rm(Trepo_EAF)
+gc(verbose = TRUE)
+
+# TPMI
+# already has FRQ
+TPMI_pre <-fread("~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/TPMI.tsv", fill=TRUE)
+TPMI_pre <- TPMI_pre %>% dplyr::rename(FRQ = control_af, SNP=rsids, SE = sebeta)
+TPMI_pre[, c("nearest_genes", "af", "case_af", "ac", "tstat") := NULL]
+MungeSumstats::format_sumstats(TPMI_pre, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh38", save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed/TPMImun38.txt.gz")
+rm(TPMI_pre)
+gc(verbose = TRUE)

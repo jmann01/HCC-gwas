@@ -1,0 +1,340 @@
+### all of of us - make phenotype
+
+import pandas
+import os
+
+# This query represents dataset "HCC_v3" for domain "person" and was generated for All of Us Controlled Tier Dataset v8
+dataset_39596433_person_sql = """
+    SELECT
+        person.person_id,
+        person.birth_datetime as date_of_birth,
+        person.ethnicity_concept_id,
+        p_ethnicity_concept.concept_name as ethnicity,
+        person.sex_at_birth_concept_id,
+        p_sex_at_birth_concept.concept_name as sex_at_birth 
+    FROM
+        `""" + os.environ["WORKSPACE_CDR"] + """.person` person 
+    LEFT JOIN
+        `""" + os.environ["WORKSPACE_CDR"] + """.concept` p_ethnicity_concept 
+            ON person.ethnicity_concept_id = p_ethnicity_concept.concept_id 
+    LEFT JOIN
+        `""" + os.environ["WORKSPACE_CDR"] + """.concept` p_sex_at_birth_concept 
+            ON person.sex_at_birth_concept_id = p_sex_at_birth_concept.concept_id  
+    WHERE
+        person.PERSON_ID IN (SELECT
+            distinct person_id  
+        FROM
+            `""" + os.environ["WORKSPACE_CDR"] + """.cb_search_person` cb_search_person  
+        WHERE
+            cb_search_person.person_id IN (SELECT
+                person_id 
+            FROM
+                `""" + os.environ["WORKSPACE_CDR"] + """.cb_search_person` p 
+            WHERE
+                has_whole_genome_variant = 1 ) 
+            AND cb_search_person.person_id IN (SELECT
+                person_id 
+            FROM
+                `""" + os.environ["WORKSPACE_CDR"] + """.cb_search_person` p 
+            WHERE
+                has_ehr_data = 1 ) 
+            AND cb_search_person.person_id IN (SELECT
+                person_id 
+            FROM
+                `""" + os.environ["WORKSPACE_CDR"] + """.person` p 
+            WHERE
+                sex_at_birth_concept_id IN (45878463, 45880669) ) )"""
+
+dataset_39596433_person_df = pandas.read_gbq(
+    dataset_39596433_person_sql,
+    dialect="standard",
+    use_bqstorage_api=("BIGQUERY_STORAGE_API_ENABLED" in os.environ),
+    progress_bar_type="tqdm_notebook")
+
+dataset_39596433_person_df.head(5)
+
+import pandas
+import os
+
+# This query represents dataset "HCC_v3" for domain "condition" and was generated for All of Us Controlled Tier Dataset v8
+dataset_39596433_condition_sql = """
+    SELECT
+        c_occurrence.person_id,
+        c_occurrence.condition_concept_id,
+        c_standard_concept.concept_name as standard_concept_name,
+        c_standard_concept.concept_code as standard_concept_code,
+        c_occurrence.condition_start_datetime 
+    FROM
+        ( SELECT
+            * 
+        FROM
+            `""" + os.environ["WORKSPACE_CDR"] + """.condition_occurrence` c_occurrence 
+        WHERE
+            (
+                condition_source_concept_id IN (SELECT
+                    DISTINCT c.concept_id 
+                FROM
+                    `""" + os.environ["WORKSPACE_CDR"] + """.cb_criteria` c 
+                JOIN
+                    (SELECT
+                        CAST(cr.id as string) AS id       
+                    FROM
+                        `""" + os.environ["WORKSPACE_CDR"] + """.cb_criteria` cr       
+                    WHERE
+                        concept_id IN (44503833, 44819423, 45585987)       
+                        AND full_text LIKE '%_rank1]%'      ) a 
+                        ON (c.path LIKE CONCAT('%.', a.id, '.%') 
+                        OR c.path LIKE CONCAT('%.', a.id) 
+                        OR c.path LIKE CONCAT(a.id, '.%') 
+                        OR c.path = a.id) 
+                WHERE
+                    is_standard = 0 
+                    AND is_selectable = 1)
+            )  
+            AND (
+                c_occurrence.PERSON_ID IN (SELECT
+                    distinct person_id  
+                FROM
+                    `""" + os.environ["WORKSPACE_CDR"] + """.cb_search_person` cb_search_person  
+                WHERE
+                    cb_search_person.person_id IN (SELECT
+                        person_id 
+                    FROM
+                        `""" + os.environ["WORKSPACE_CDR"] + """.cb_search_person` p 
+                    WHERE
+                        has_whole_genome_variant = 1 ) 
+                    AND cb_search_person.person_id IN (SELECT
+                        person_id 
+                    FROM
+                        `""" + os.environ["WORKSPACE_CDR"] + """.cb_search_person` p 
+                    WHERE
+                        has_ehr_data = 1 ) 
+                    AND cb_search_person.person_id IN (SELECT
+                        person_id 
+                    FROM
+                        `""" + os.environ["WORKSPACE_CDR"] + """.person` p 
+                    WHERE
+                        sex_at_birth_concept_id IN (45878463, 45880669) ) )
+            )) c_occurrence 
+    LEFT JOIN
+        `""" + os.environ["WORKSPACE_CDR"] + """.concept` c_standard_concept 
+            ON c_occurrence.condition_concept_id = c_standard_concept.concept_id"""
+
+dataset_39596433_condition_df = pandas.read_gbq(
+    dataset_39596433_condition_sql,
+    dialect="standard",
+    use_bqstorage_api=("BIGQUERY_STORAGE_API_ENABLED" in os.environ),
+    progress_bar_type="tqdm_notebook")
+
+dataset_39596433_condition_df.head(5)
+
+# merge the df to keep all
+import pandas as pd
+hcc_df = pd.merge(dataset_39596433_person_df, dataset_39596433_condition_df, on='person_id', how='outer')
+hcc_df.head(5)
+
+# list header in the dataframe
+list(hcc_df)
+
+hcc_df.condition_concept_id.value_counts(dropna=False)
+
+hcc_df['HCC'] = hcc_df['condition_concept_id'].notna().astype(int)
+hcc_df.HCC.value_counts(dropna=False)
+
+import pandas as pd
+hcc_df["date_of_birth"] = pd.to_datetime(hcc_df["date_of_birth"])
+ref_date = pd.to_datetime("2010-01-01").tz_localize("UTC")
+hcc_df["age"] = (ref_date - hcc_df["date_of_birth"]).dt.days / 365.25
+hcc_df.head(5)
+
+# drop rows with null value in any column
+hcc_df = hcc_df.dropna(subset=['age', 'HCC'])
+hcc_df.shape
+
+hcc_df.loc[(hcc_df['sex_at_birth'] == 'Male'), 'is_male'] = 1
+hcc_df.loc[~(hcc_df['sex_at_birth'] == 'Male'), 'is_male'] = 0
+hcc_df.is_male.value_counts()
+
+# further data wrangling
+hcc_df.dtypes
+hcc_df = hcc_df[["person_id", "HCC", "is_male", "age"]]
+hcc_df.head(10)
+
+# save dataframe to a .tsv file in the VM / current analysis environment
+hcc_df.to_csv("hcc_df.tsv", sep = "\t")
+
+### all of us analysis - example for chr 19 & 20
+
+Setup
+1. Setup
+
+from datetime import datetime
+start = datetime.now()
+import os
+bucket = os.getenv("WORKSPACE_BUCKET")
+bucket
+import hail as hl
+hl.init(default_reference = "GRCh38")
+Load genomic data
+2. Load genomic data
+
+# get path of the genomic data we want to analyze
+mt_path = os.getenv("WGS_CLINVAR_SPLIT_HAIL_PATH")
+mt_path
+# hardcode the path in case you are not working in a v7 CT workspace
+mt_path = 'gs://fc-aou-datasets-controlled/v8/wgs/short_read/snpindel/clinvar/splitMT/hail.mt'
+# load genomic data into hail
+mt = hl.read_matrix_table(mt_path)
+Explore Hail MatrixTable
+2.1 Explore Hail MatriTable
+
+# get number of variants and samples in the mt
+mt.count()
+# uncomment the command below to show first 5 columns if you have a RW account
+#mt.col.show(5)
+# uncomment the command below to show GT status of the first 4 participants for first 5 variants if you have a RW account
+#mt.GT.show(n_rows=5, n_cols=4)
+# restrict to small region to speed up the analysis
+test_intervals = ['chr19', 'chr20']
+
+mt = hl.filter_intervals(mt, [hl.parse_locus_interval(x,) for x in test_intervals])
+mt.count()
+# get var AF annotation table:
+mt.row.show(5)
+var_info = mt.rows().select("info")
+#var_info.show(5)
+Sample QC
+2.2 Sample QC
+
+remove related samples
+# get path of file containing list of related samples
+!gsutil -u $GOOGLE_PROJECT -m ls gs://fc-aou-datasets-controlled/v8/wgs/short_read/snpindel/aux/relatedness/
+# read the relatedness file using Hail
+samples_to_remove_list = "gs://fc-aou-datasets-controlled/v8/wgs/short_read/snpindel/aux/relatedness/relatedness_flagged_samples.tsv"
+samples_to_remove = hl.import_table(samples_to_remove_list, key = "sample_id")
+# remove samples from the MatrixTable
+mt = mt.anti_join_cols(samples_to_remove)
+mt.count()
+Variant QC
+2.3 Variant QC
+
+keep variants with minor allele frequency grearer than 0.01
+# recompute AF
+mt = mt.annotate_rows(info = hl.agg.call_stats(mt.GT, mt.alleles))
+# keep variants with minor allele frequency (maf) greater than 0.01
+mt = mt.filter_rows(hl.min(mt.info.AF) > 0.01, keep = True)
+mt.count()
+Load phenotypic data
+3. Load phenotypic data
+
+# Population stratification
+# get path of the gentic predicted ancestry file
+!gsutil -u $GOOGLE_PROJECT -m ls gs://fc-aou-datasets-controlled/v8/wgs/short_read/snpindel/aux/ancestry/
+# read ancestry file using Hail
+ancestry_pred_path = "gs://fc-aou-datasets-controlled/v8/wgs/short_read/snpindel/aux/ancestry/ancestry_preds.tsv"
+ancestry_pred = hl.import_table(ancestry_pred_path,
+                               key="research_id", 
+                               impute=True, 
+                               types={"research_id":"tstr","pca_features":hl.tarray(hl.tfloat)})
+# link ancestry file to MatrixTable
+mt_ancestry = mt.annotate_cols(ancestry_pred = ancestry_pred[mt.s])
+# original mt
+mt.col.describe()
+# mt after adding ancestry info
+mt_ancestry.col.describe()
+4. Link phenotypic data to genomic data
+
+# get path to workspace bucket
+import os
+bucket = os.getenv("WORKSPACE_BUCKET")
+bucket
+# list all files in the bucket subfolder `data`
+!gsutil ls {bucket}/data/
+# read pheno file
+phenotype_filename = f"{bucket}/data/hcc_df.tsv"
+
+phenotypes = (hl.import_table(phenotype_filename,
+                              types={'person_id':hl.tstr},
+                              impute=True,
+                              key='person_id')
+             )
+# link pheno file to MatrixTable
+mt_pheno = mt_ancestry.annotate_cols(pheno = phenotypes[mt_ancestry.s])
+# mt after linking the phenotipic data
+mt_pheno.col.describe()
+mt_pheno = mt_pheno.filter_cols(hl.is_defined(mt_pheno.pheno.HCC))
+# get counts of cases/controls in final analysis table
+#mt_pheno.pheno.show(5)
+ht = mt_pheno.cols()
+ht.head(5)
+ht.group_by(ht.pheno.HCC).aggregate(count=hl.agg.count()).show()
+Model building
+5. Model building
+
+# set covariates
+covariates = [1.0, mt_pheno.pheno.is_male,
+              mt_pheno.pheno.age,
+              mt_pheno.ancestry_pred.pca_features[0],
+              mt_pheno.ancestry_pred.pca_features[1],
+              mt_pheno.ancestry_pred.pca_features[2],
+             mt_pheno.ancestry_pred.pca_features[3],
+             mt_pheno.ancestry_pred.pca_features[4],
+             mt_pheno.ancestry_pred.pca_features[5],
+             mt_pheno.ancestry_pred.pca_features[6],
+             mt_pheno.ancestry_pred.pca_features[7],
+             mt_pheno.ancestry_pred.pca_features[8]]
+# model building
+log_reg = hl.logistic_regression_rows(test='wald', y=mt_pheno.pheno.HCC, 
+                                    x=mt_pheno.GT.n_alt_alleles(),
+                                   covariates=covariates)
+Visualization
+6. Visualization
+
+from hail.plot import show
+from bokeh.plotting import output_file, save
+import bokeh.io
+from bokeh.io import *
+from bokeh.resources import INLINE
+bokeh.io.output_notebook(INLINE) 
+%matplotlib inline
+Hover over certain areas of a plot to display info.
+
+# manhattan plot
+#p = hl.plot.manhattan(log_reg.p_value)
+#show(p)
+#log_reg.show(5)
+mt.rows().key
+var_info.key
+# annotate with allele frequency
+log_reg = log_reg.key_by('locus', 'alleles')
+log_reg = log_reg.join(var_info, how='left')
+#log_reg.show(5)
+# subset the tidy for summary stats output
+log_reg.describe()
+hcc_sumstats = log_reg.select("beta", "standard_error", "z_stat", "p_value", AF=log_reg.info.AF)
+hcc_sumstats = hcc_sumstats.annotate(
+    A1=hcc_sumstats.alleles[0],
+    A2=hcc_sumstats.alleles[1]
+)
+#hcc_sumstats.show(5)
+# qq plot
+#p2 = hl.plot.qq(log_reg.p_value)
+#show(p2)
+Save results
+7. Save results
+
+Use manhattan plot as an example
+
+# save to VM
+#output_file("manhattan_chr19_20.html")
+#save(p)
+hcc_sumstats_tab_chr19_20 = hcc_sumstats.to_pandas()
+hcc_sumstats_tab_chr19_20.to_csv("hcc_sumstats_chr19_20.txt", sep="\t", index=False)
+# checl if file is saved
+!ls
+# save to workspace bucket
+!gsutil -m cp manhattan.html {bucket}/data/
+# check if file is saved to workspace bucket
+!gsutil -m ls {bucket}/data/
+stop = datetime.now()
+str(stop-start)

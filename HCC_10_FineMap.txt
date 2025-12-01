@@ -1,0 +1,353 @@
+### fine mapping
+
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/FineMap")
+libdir <- paste(Sys.getenv('HOME'), "R/library", getRversion(), Sys.getenv('BB_APPS_BASE'), sep = "/")
+.libPaths(c("/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+#library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(plotly)
+library(ggtext)    
+
+#setDTthreads(threads = 32)
+
+setwd("/Users/jakemann/Documents/HCC_GWAS/FineMap")
+
+## MR-MEGA_all
+#mrmega_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/mrmega_HCC_16Oct25_pc4.result.gz", select = c("MarkerName", "Chromosome", "Position", "EA", "NEA", "EAF", "Nsample", "Ncohort", "Effects", "beta_0", "se_0", "P-value_association", "P-value_ancestry_het", "lnBF"))
+
+mrmega_res <- fread("/Users/jakemann/Documents/HCC_GWAS/Sumstats/mrmega_sumstats_v2.txt.gz")
+mrmega_res = subset(mrmega_res, P!="")
+mrmega_res <- mrmega_res %>% arrange(CHR, BP)
+
+## get loci from all sumstats and then map onto logBF from mrmega
+loci <- fread("/Users/jakemann/Documents/HCC_GWAS/FUMA_res/loci_38.txt")
+loci <- loci[, GenomicLocus := .I]
+loci <- loci[p <= 5e-6]
+
+### --- 
+### --- ### --- 
+### --- ### --- ### --- 
+### --- ### --- 
+### --- 
+# --- Fine-mapping function ---
+finemapLocus <- function(loci, mrmega_res) {
+  
+  # 1️⃣ Add Bayes Factor
+  mrmega_res <- mrmega_res %>%
+    mutate(BF = exp(lnBF))
+  
+  # 2️⃣ Split by chromosome for efficiency
+  metaChrList <- split(mrmega_res, mrmega_res$CHR)
+  
+  # 3️⃣ Initialize lists
+  OutputFinemapReport <- list()
+  OutputCredibleSet <- list()
+  
+  # 4️⃣ Loop through each locus
+  for (i in seq_len(nrow(loci))) {
+    chrom <- loci$chr[i]
+    start <- loci$start[i]
+    stop  <- loci$end[i]
+    
+    # check if chromosome exists in mrmega_res
+    if (!as.character(chrom) %in% names(metaChrList)) next
+    
+    chrMeta <- metaChrList[[as.character(chrom)]]
+    
+    # SNPs within the locus
+    locus <- chrMeta %>%
+      filter(BP >= start & BP <= stop) %>%
+      arrange(desc(BF)) %>%
+      as.data.frame()
+    
+    if (nrow(locus) == 0) next
+    
+    # Calculate posterior probabilities
+    denom <- sum(locus$BF)
+    
+    # ---- 99% credible set ----
+    numer <- locus$BF[1]
+    PP <- numer / denom
+    count <- 1
+    while (PP < 0.99 && count < nrow(locus)) {
+      count <- count + 1
+      numer <- numer + locus$BF[count]
+      PP <- numer / denom
+    }
+    credibleSet99DF <- locus[1:count, ] %>%
+      mutate(PP = BF / denom, Locus = loci$GenomicLocus[i])
+    
+    # ---- 95% credible set ----
+    numer <- locus$BF[1]
+    PP <- numer / denom
+    count_95 <- 1
+    while (PP < 0.95 && count_95 < nrow(locus)) {
+      count_95 <- count_95 + 1
+      numer <- numer + locus$BF[count_95]
+      PP <- numer / denom
+    }
+    credibleSet95DF <- locus[1:count_95, ] %>%
+      mutate(PP = BF / denom, Locus = loci$GenomicLocus[i])
+    
+    # ---- Summary report ----
+    FinemapReport <- data.frame(
+      Locus = loci$GenomicLocus[i],
+      chr = chrom,
+      start = start,
+      end = stop,
+      NumSNPs = nrow(locus),
+      NumSNPs_in_99pct_CredibleSet = count,
+      NumSNPs_in_95pct_CredibleSet = count_95
+    )
+    
+    OutputFinemapReport[[i]] <- FinemapReport
+    OutputCredibleSet[[i]] <- credibleSet95DF
+  }
+  
+  # Combine results
+  FinalReport <- bind_rows(OutputFinemapReport)
+  FinalCredibleSet <- bind_rows(OutputCredibleSet)
+  
+  return(list(FinalReport = FinalReport, FinalCredibleSet = FinalCredibleSet))
+}
+
+# --- Run fine-mapping ---
+fm_res <- finemapLocus(loci, mrmega_res)
+
+# --- Extract and filter credible sets ---
+fm_sum <- fm_res[["FinalReport"]]
+fm_sum <- subset(fm_sum, NumSNPs_in_95pct_CredibleSet <= 15)
+
+fm_vars <- fm_res[["FinalCredibleSet"]]
+setDT(fm_vars)
+setDT(fm_sum)
+
+fm_vars[, Locus := as.character(Locus)]
+fm_sum[, Locus := as.character(Locus)]
+
+fm_vars <- fm_vars[Locus %in% fm_sum$Locus]
+fm_vars <- subset(fm_vars, CHR != "")
+
+# --- 2️⃣ Extract SNPs from fine-mapping results ---
+fm_snps <- data.table(unique(fm_vars$SNP))
+# --- 5️⃣ Write to file for VEP ---
+fwrite(fm_snps, file = "mrmega_fm_snps.txt", sep = "\t", col.names = FALSE)
+
+### --- 
+### --- ### --- 
+### --- ### --- ### --- 
+### --- ### --- 
+### --- 
+
+### --- import VEP results and get to unique vars
+
+#VEP_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/FineMap/VEP_16Oct25.txt")
+
+VEP_res <- fread("VEP_res_31Oct25.txt")
+
+names(VEP_res)[names(VEP_res) == "#Uploaded_variation"] <- "SNP"
+
+# Convert BIOTYPE into a factor with specified levels
+biotype_levels <- c("nonsense_mediated_decay", "protein_coding")
+VEP_res$BIOTYPE <- factor(VEP_res$BIOTYPE, levels = biotype_levels)
+
+# Convert IMPACT into a factor with specified levels
+impact_levels <- c("HIGH", "MODERATE", "MODIFIER", "LOW")
+VEP_res$IMPACT <- factor(VEP_res$IMPACT, levels = impact_levels)
+
+# Convert am_class into a factor with specified levels
+am_class_levels <- c("likely_pathogenic", "ambiguous", "likely_benign")
+VEP_res$am_class <- factor(VEP_res$am_class, levels = am_class_levels)
+
+# get the protein coding variant
+VEP_res <- VEP_res %>% separate_wider_delim(HGVSp, delim = ":", names = c("protein", "Variant"), too_few = "align_start", too_many = "merge")
+VEP_res <- VEP_res %>% separate_wider_delim(Feature, delim = ".", names = c("transcript", "version"), too_few = "align_start", too_many = "merge")
+VEP_res$version <- as.numeric(VEP_res$version)
+
+# pull gnomad exome frequency if 1000G is blank
+VEP_res$EAF <- VEP_res$AF
+VEP_res <- VEP_res %>% mutate(EAF = ifelse(AF == "-", gnomADe_AF, AF))
+
+# simplify the table
+VEP_res = subset(VEP_res, select = c("SNP", "HGVSc", "SYMBOL", "Consequence", "IMPACT", "Variant", "version", "Protein_position", "EAF", "SIFT", "PolyPhen", "am_class", "CADD_PHRED"))
+
+# fix how synonymous variants appear
+VEP_res$Variant <- str_replace_all(VEP_res$Variant, "%3D", "=")
+
+## filter for coding variants or for duplicates based on old transcript versions
+VEP_res <- VEP_res %>%
+  group_by(SNP, SYMBOL) %>%
+  group_modify(~ {
+    if (any(!is.na(.x$Variant) & .x$Variant != "")) {
+      dplyr::filter(.x, !is.na(Variant) & Variant != "")
+    } else {
+      dplyr::arrange(.x, desc(version)) %>%
+        dplyr::slice(1)
+    }
+  }) %>%
+  ungroup()
+
+# pull out the most recent coding version, where there is also a SIFT score
+VEP_res <- VEP_res %>%
+  arrange(
+    SNP,
+    SYMBOL,
+    desc(Variant != "" & !is.na(Variant)),  # prioritize filled Variant
+    desc(version),                          # highest version first
+    SIFT == "-"                             # put "-" at the bottom
+  ) %>%
+  group_by(SNP, SYMBOL) %>%
+  slice(1) %>%
+  ungroup()
+
+### remove duplicates where one is in a transcript and the other is intergenic - removing the intergenic one
+
+# Step 1: Identify duplicated SNP
+duplicated_SNP <- VEP_res %>%
+  group_by(SNP) %>%
+  mutate(duplicated_SNP = n() > 1)
+unique_SNP = subset(duplicated_SNP, duplicated_SNP=="FALSE")
+duplicated_SNP = subset(duplicated_SNP, duplicated_SNP=="TRUE")
+filtered_rows <- duplicated_SNP %>%
+  filter(!(SYMBOL == "-" & duplicated_SNP) | SYMBOL != "-")
+VEP_filt <- rbind(unique_SNP, filtered_rows)
+
+## still have a few duplicates due to old transcript versions
+VEP_filt <- VEP_filt %>% group_by(SNP) %>% arrange(desc(version)) %>% slice(1)
+
+
+## now all are unique
+
+### --- 
+### --- ### --- 
+### --- ### --- ### --- 
+### --- ### --- 
+### --- 
+
+# merge fm_vars with VEP data
+fm_vars <- merge(fm_vars, VEP_filt, by="SNP")
+
+# prep & filter fm_vars
+cols_to_norm <- c("SYMBOL", "Variant", "Consequence", "CADD_PHRED")
+for (col in cols_to_norm) {
+  fm_vars[[col]][ fm_vars[[col]] %in% c("", "-") ] <- NA
+}
+
+# Ensure numeric CADD_PHRED ---
+fm_vars[, CADD_PHRED := as.numeric(CADD_PHRED)]
+
+# --- 2️⃣ Build and clean annotation column ---
+fm_vars[, annotation := paste(
+  coalesce(SYMBOL, "NA"),
+  coalesce(Variant, "NA"),
+  coalesce(Consequence, "NA"),
+  coalesce(as.character(CADD_PHRED), "NA"),
+  sep = ", "
+)]
+
+fm_vars[, annotation := annotation |>
+  str_replace_all("-[, ]*", "") |>
+  str_replace_all("NA[, ]*", "") |>
+  str_replace_all(",\\s*,", ", ") |>
+  str_replace_all("\\s{2,}", " ") |>
+  str_replace_all("^,\\s*", "") |>
+  str_replace_all(",\\s*$", "") |>
+  str_trim()]
+
+fm_vars[annotation == "", annotation := NA_character_]
+library(data.table)
+
+# Normalize SYMBOL: replace NA or whitespace-only with ""
+fm_vars[, SYMBOL := ifelse(
+  is.na(SYMBOL) | 
+  grepl("^\\s*$", SYMBOL) | 
+  grepl("^(LINC|MIR|Metazoa)", SYMBOL, ignore.case = TRUE),
+  "",
+  SYMBOL
+)]
+
+# Sort by Locus and descending CADD_PHRED
+setorder(fm_vars, Locus, -CADD_PHRED)
+
+# For each locus: pick top annotated SNP, otherwise top unannotated
+fm_top <- fm_vars[, .SD[
+  if (any(SYMBOL != "")) which.max(SYMBOL != "")[1]
+  else 1
+], by = Locus]
+
+# Remaining variants
+fm_rest <- fm_vars[!SNP %in% fm_top$SNP]
+
+
+# merge back with the loci fm table
+
+fm_sum$Locus <- as.character(fm_sum$Locus)
+fm_top$Locus <- as.character(fm_top$Locus)
+loci$GenomicLocus <- as.character(loci$GenomicLocus)
+fm_loci <- merge(fm_top, fm_sum, by="Locus")
+fm_loci <- merge(fm_loci, loci, by.x="Locus", by.y="GenomicLocus")
+
+
+# Select and rename columns
+fm_tidy <- fm_loci[, .(
+  Locus = Locus,
+  ChrStartEnd = paste(chr.y, start.y, end.y, sep = ":"),
+  nGWASSNPs = nGWASSNPs,
+  source = source,
+  pval = p,
+  SNP = SNP,
+  VarInfo = paste(CHR, BP, EA, NEA, sep = ":"),
+  Gene = SYMBOL,
+Variant = Variant,
+  Consequence = Consequence,
+  CADD = CADD_PHRED
+)]
+
+
+# Define custom source order
+source_order <- c("mrmega", "METAL_all", "METAL_EUR", "METAL_EAS")
+
+# Convert source to factor with the desired order
+fm_tidy[, source := factor(source, levels = source_order, ordered = TRUE)]
+
+# Group by LocusInfo and take top row by source
+fm_tidy <- fm_tidy[order(source), .SD[1], by = VarInfo]
+
+# Optional: reset row order
+setorder(fm_tidy, ChrStartEnd)
+# Optional: reorder columns nicely
+setcolorder(fm_tidy, c("Locus", "ChrStartEnd", "nGWASSNPs", "source", "pval", 
+                        "SNP", "VarInfo", "Gene", "Variant", "Consequence", "CADD"))
+
+# get rid of no coding gene or those not expressed in liver
+fm_tidy = subset(fm_tidy, Gene !="" & Gene!="PXDNL" & Gene!="KCNH1" & Gene!="PDZRN3" & Gene!="IQCB2P" & Gene!="TMEM179" & Gene!="OR2B7P" & Gene!="OR2W1-AS1" & Gene!="KCNJ6" & Gene!="SNTG1" & Gene!="TMEM183AP4")
+fm_tidy = subset(fm_tidy, pval<=3e-6)
+fm_tidy = subset(fm_tidy, Gene !="SERPINA1" | Variant !="")
+fm_tidy <- fm_tidy %>% arrange(pval)
+
+# Write tidy table
+fwrite(fm_tidy, "fm_loci_tidy.txt", sep = "\t")
+
+
+
+

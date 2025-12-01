@@ -1,0 +1,626 @@
+### TWAS - can only run locally, can't get to work on HPC
+
+## download and unpack
+#cd /Users/jakemann/FUSION
+#wget https://github.com/gusevlab/fusion_twas/archive/master.zip
+#unzip master.zip
+#cd fusion_twas-master
+
+## get ref data
+#wget https://data.broadinstitute.org/alkesgroup/FUSION/LDREF.tar.bz2
+#tar xjvf LDREF.tar.bz2
+
+## get plink2R
+#wget https://github.com/gabraham/plink2R/archive/master.zip
+#unzip master.zip
+
+## open R
+#setwd("/Users/jakemann/FUSION/fusion_twas-master")
+#install.packages(c('optparse','RColorBrewer'))
+#install.packages("plink2R-master/plink2R/", repos = NULL, type = "source")
+#install.packages(c('glmnet','methods'))
+
+## get data
+#wget https://data.broadinstitute.org/alkesgroup/FUSION/SUM/PGC2.SCZ.sumstats
+# plus download my mrmega_all data
+
+## mkdir WEIGHTS
+#cd WEIGHTS
+#wget https://data.broadinstitute.org/alkesgroup/FUSION/WGT/GTEx.Whole_Blood.tar.bz2
+#tar xjf GTEx.Whole_Blood.tar.bz2
+
+#wget https://s3.us-west-1.amazonaws.com/gtex.v8.fusion/ALL/GTExv8.ALL.Liver.tar.gz
+#tar -xzf GTExv8.ALL.Liver.tar.gz
+
+### --- ### --- ### --- ### --- ### --- 
+## prep all data in R
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/")
+libdir <- paste(Sys.getenv('HOME'), "R/library", getRversion(), Sys.getenv('BB_APPS_BASE'), sep = "/")
+.libPaths(c("/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+library(fs)
+library(data.table)
+library(tidyverse)
+library(tidyverse)
+library(R.utils)
+library(data.table)
+library(ggplot2)
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(data.table)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(data.table)
+library(tidyverse)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(susieR)
+library(plotly)
+library(ggtext)    
+
+setDTthreads(threads = 32)
+
+
+# prep data
+mrmega_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/mrmega_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "EA", "NEA", "EAF", "beta", "se", "P"))
+mrmega_37<-liftover(mrmega_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+mrmega_37 <- mrmega_37[, c("SNP", "EA", "NEA", "beta", "P")]
+mrmega_37[, Z := sign(beta) * abs(qnorm(P/2))]
+mrmega_37 <- mrmega_37 %>% dplyr::rename(A1 = EA, A2=NEA)
+mrmega_37 <- mrmega_37[, c("SNP", "A1", "A2", "Z")]
+fwrite(mrmega_37, "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/TWAS_FUSION/TWAS_input/mrmega_all_TWAS.txt.gz", sep = " ", quote = FALSE, na = "NA")
+rm(mrmega_res)
+rm(mrmega_37)
+
+
+## run for METAL with all, EUR, and EAS ancestries
+METAL_all_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_all_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_all_37<-liftover(METAL_all_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+METAL_all_37[, Z := sign(BETA) * abs(qnorm(P/2))]
+METAL_all_37 <- METAL_all_37[, c("SNP", "A1", "A2", "Z")]
+fwrite(METAL_all_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/TWAS_FUSION/TWAS_input/METAL_all_TWAS_input.txt.gz", sep = "\t")
+rm(METAL_all_res)
+rm(METAL_all_37)
+
+METAL_EUR_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EUR_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_EUR_37<-liftover(METAL_EUR_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+METAL_EUR_37[, Z := sign(BETA) * abs(qnorm(P/2))]
+METAL_EUR_37 <- METAL_EUR_37[, c("SNP", "A1", "A2", "Z")]
+fwrite(METAL_EUR_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/TWAS_FUSION/TWAS_input/METAL_EUR_TWAS_input.txt.gz", sep = "\t")
+rm(METAL_EUR_res)
+rm(METAL_EUR_37)
+
+METAL_EAS_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EAS_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_EAS_37<-liftover(METAL_EAS_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+METAL_EAS_37[, Z := sign(BETA) * abs(qnorm(P/2))]
+METAL_EAS_37 <- METAL_EAS_37[, c("SNP", "A1", "A2", "Z")]
+fwrite(METAL_EAS_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/TWAS_FUSION/TWAS_input/METAL_EAS_TWAS_input.txt.gz", sep = "\t")
+rm(METAL_EAS_res)
+rm(METAL_EAS_37)
+
+# download the data to my computer
+cd /Users/jakemann/FUSION/fusion_twas-master
+gunzip mrmega_all_TWAS.txt.gz
+gunzip METAL_all_TWAS_input.txt.gz
+gunzip METAL_EUR_TWAS_input.txt.gz
+gunzip METAL_EAS_TWAS_input.txt.gz
+
+
+### --- mrmega_all
+
+cd /Users/jakemann/FUSION/fusion_twas-master
+
+for chr in {1..22}; do
+    Rscript FUSION.assoc_test.R \
+    --sumstats mrmega_all_TWAS.txt \
+    --weights ./WEIGHTS/GTExv8.ALL.Liver.pos \
+    --weights_dir ./WEIGHTS/ \
+    --ref_ld_chr ./LDREF/1000G.EUR. \
+    --chr $chr \
+    --out mrmega_all_${chr}.dat
+done
+
+### --- METAL all
+cd /Users/jakemann/FUSION/fusion_twas-master
+#gunzip METAL_all_TWAS_input.txt.gz
+
+for chr in {1..22}; do
+    Rscript FUSION.assoc_test.R \
+    --sumstats METAL_all_TWAS_input.txt \
+    --weights ./WEIGHTS/GTExv8.ALL.Liver.pos \
+    --weights_dir ./WEIGHTS/ \
+    --ref_ld_chr ./LDREF/1000G.EUR. \
+    --chr $chr \
+    --out METAL_all_${chr}.dat
+done
+
+### --- METAL EUR
+cd /Users/jakemann/FUSION/fusion_twas-master
+#gunzip METAL_EUR_TWAS_input.txt.gz
+
+for chr in {1..22}; do
+    Rscript FUSION.assoc_test.R \
+    --sumstats METAL_EUR_TWAS_input.txt \
+    --weights ./WEIGHTS/GTExv8.ALL.Liver.pos \
+    --weights_dir ./WEIGHTS/ \
+    --ref_ld_chr ./LDREF/1000G.EUR. \
+    --chr $chr \
+    --out METAL_EUR_${chr}.dat
+done
+
+### --- METAL EAS
+cd /Users/jakemann/FUSION/fusion_twas-master
+#gunzip METAL_EAS_TWAS_input.txt.gz
+
+for chr in {1..22}; do
+    Rscript FUSION.assoc_test.R \
+    --sumstats METAL_EAS_TWAS_input.txt \
+    --weights ./WEIGHTS/GTExv8.ALL.Liver.pos \
+    --weights_dir ./WEIGHTS/ \
+    --ref_ld_chr ./LDREF/1000G.EUR. \
+    --chr $chr \
+    --out METAL_EAS_${chr}.dat
+done
+
+## repeat mrmega but with HCC weights from TCGA
+#wget http://gusevlab.org/projects/fusion/weights/TCGA-LIHC.TUMOR.tar.bz2
+#tar xjf TCGA-LIHC.TUMOR.tar.bz2
+
+cd /Users/jakemann/FUSION/fusion_twas-master
+
+for chr in {1..22}; do
+    Rscript FUSION.assoc_test.R \
+    --sumstats mrmega_all_TWAS.txt \
+    --weights ./WEIGHTS/TCGA-LIHC.TUMOR.pos \
+    --weights_dir ./WEIGHTS/ \
+    --ref_ld_chr ./LDREF/1000G.EUR. \
+    --chr $chr \
+    --out mrmega_all_HCC_${chr}.dat
+done
+
+
+## ## 
+## ## ## ## RWAS
+## ## 
+
+
+## repeat mrmega but with pan-cancer RWAS model
+#wget http://gusevlab.org/projects/RWAS/RWAS_weights.tar.gz
+#tar -xzf RWAS_weights.tar.gz
+#tar -xzf /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/RWAS_weights/WEIGHTS_06.tar.gz
+#tar -xzf /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/RWAS_weights/peaks_hg19.tar.gz
+
+# subset the LIHC files
+mkdir /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_subset
+find /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/WEIGHTS_06/ -maxdepth 1 -name 'LIHC*' -exec cp {} /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_subset/ \;
+
+# make a pos file in R
+# Define paths
+bed_file <- "/Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/peaks_hg19/LIHC.bed"
+weights_dir <- "/Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_subset/"
+output_pos <- "/Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_RWAS.pos"
+
+# Read BED file (no header, columns: CHR, P0, P1, ID)
+bed <- read.table(bed_file, header = FALSE, col.names = c("CHR", "P0", "P1", "ID"))
+
+# Initialize data frame for pos file
+pos_data <- data.frame(
+  WGT = character(),
+  ID = character(),
+  CHR = character(),
+  P0 = numeric(),
+  P1 = numeric(),
+  PANEL = character(),
+  N = numeric(),
+  stringsAsFactors = FALSE
+)
+
+# Iterate through BED file rows
+for (i in 1:nrow(bed)) {
+  # Construct expected .RDat filename
+  wgt_file <- paste0(bed$ID[i], ".wgt.RDat")
+  wgt <- file.path(wgt_file)
+  
+# Construct ID as CHR_P0_P1
+  new_id <- paste(bed$CHR[i], bed$P0[i], bed$P1[i], sep = "_")
+
+  # Check if the .RDat file exists
+  if (file.exists(wgt)) {
+    pos_data <- rbind(pos_data, data.frame(
+      PANEL = "LIHC",
+      WGT = wgt,
+      ID = new_id,
+      CHR = bed$CHR[i],
+      P0 = bed$P0[i],
+      P1 = bed$P1[i],
+      N = "2000"
+    ))
+  } else {
+    warning(paste("File not found:", wgt_file))
+  }
+}
+
+# Write pos file
+write.table(pos_data, file = output_pos, sep = "\t", quote = FALSE, row.names = FALSE)
+
+# run for MRMEGA
+cd /Users/jakemann/FUSION/fusion_twas-master
+for chr in {1..22}; do
+    Rscript FUSION.assoc_test.R \
+    --sumstats mrmega_all_TWAS.txt \
+    --weights /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_RWAS.pos \
+    --weights_dir /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_subset/ \
+    --ref_ld_chr ./LDREF/1000G.EUR. \
+    --chr $chr \
+    --out mrmega_all_RWAS_${chr}.dat
+done
+
+# run for METAL
+cd /Users/jakemann/FUSION/fusion_twas-master
+for chr in {1..22}; do
+    Rscript FUSION.assoc_test.R \
+    --sumstats METAL_all_TWAS_input.txt \
+    --weights /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_RWAS.pos \
+    --weights_dir /Users/jakemann/FUSION/fusion_twas-master/WEIGHTS/LIHC_subset/ \
+    --ref_ld_chr ./LDREF/1000G.EUR. \
+    --chr $chr \
+    --out METAL_all_RWAS_${chr}.dat
+done
+
+# include the MHC data
+mv mrmega_all_6.dat.MHC mrmega_all_6_MHC.dat
+mv METAL_all_6.dat.MHC METAL_all_6_MHC.dat
+mv METAL_EUR_6.dat.MHC METAL_EUR_6_MHC.dat
+mv METAL_EAS_6.dat.MHC METAL_EAS_6_MHC.dat
+mv mrmega_all_HCC_6.dat.MHC mrmega_all_HCC_6_MHC.dat
+mv mrmega_all_RWAS_6.dat.MHC mrmega_all_RWAS_6_MHC.dat
+mv METAL_all_RWAS_6.dat.MHC METAL_all_RWAS_6_MHC.dat
+
+####
+########
+####
+library(biomaRt)
+library(data.table)
+
+# mrmega
+
+# 1️⃣ List all the FUSION output files
+files <- list.files(
+  path = "/Users/jakemann/FUSION/fusion_twas-master/",
+  pattern = "mrmega_all_[0-9]*\\.dat$",
+  full.names = TRUE
+)
+# 2️⃣ Read and bind all files together
+mrmega_dat <- rbindlist(lapply(files, fread))
+# 3️⃣ Bonferroni correction for the TWAS.P column
+mrmega_dat[, TWAS.P_adj := p.adjust(TWAS.P, method = "bonferroni")]
+# get gene names
+# Connect to Ensembl
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+# Extract gene symbols for your ENSG IDs
+ensg_ids <- sub("\\..*$", "", mrmega_dat$ID)
+gene_map <- getBM(
+  attributes = c("ensembl_gene_id", "hgnc_symbol"),
+  filters = "ensembl_gene_id",
+  values = ensg_ids,
+  mart = mart
+)
+# Merge back to your data
+mrmega_dat$ensembl_gene_id <- ensg_ids
+mrmega_dat <- merge(mrmega_dat, gene_map, by = "ensembl_gene_id", all.x = TRUE)
+# 4️⃣ Write the combined results
+fwrite(mrmega_dat, file = "/Users/jakemann/FUSION/fusion_twas-master/mrmega_twas_res.txt", sep = "\t")
+
+
+# 1️⃣ List all the FUSION output files
+files <- list.files(
+  path = "/Users/jakemann/FUSION/fusion_twas-master/",
+  pattern = "METAL_all_[0-9]*\\.dat$",
+  full.names = TRUE
+)
+# 2️⃣ Read and bind all files together
+METAL_all_dat <- rbindlist(lapply(files, fread))
+# 3️⃣ Bonferroni correction for the TWAS.P column
+METAL_all_dat[, TWAS.P_adj := p.adjust(TWAS.P, method = "bonferroni")]
+# get gene names
+# Connect to Ensembl
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+# Extract gene symbols for your ENSG IDs
+ensg_ids <- sub("\\..*$", "", METAL_all_dat$ID)
+gene_map <- getBM(
+  attributes = c("ensembl_gene_id", "hgnc_symbol"),
+  filters = "ensembl_gene_id",
+  values = ensg_ids,
+  mart = mart
+)
+# Merge back to your data
+METAL_all_dat$ensembl_gene_id <- ensg_ids
+METAL_all_dat <- merge(METAL_all_dat, gene_map, by = "ensembl_gene_id", all.x = TRUE)
+# 4️⃣ Write the combined results
+fwrite(METAL_all_dat, file = "/Users/jakemann/FUSION/fusion_twas-master/METAL_all_twas_res.txt", sep = "\t")
+
+# 1️⃣ List all the FUSION output files
+files <- list.files(
+  path = "/Users/jakemann/FUSION/fusion_twas-master/",
+  pattern = "METAL_EUR_[0-9]*\\.dat$",
+  full.names = TRUE
+)
+# 2️⃣ Read and bind all files together
+METAL_EUR_dat <- rbindlist(lapply(files, fread))
+# 3️⃣ Bonferroni correction for the TWAS.P column
+METAL_EUR_dat[, TWAS.P_adj := p.adjust(TWAS.P, method = "bonferroni")]
+# get gene names
+# Connect to Ensembl
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+# Extract gene symbols for your ENSG IDs
+ensg_ids <- sub("\\..*$", "", METAL_EUR_dat$ID)
+gene_map <- getBM(
+  attributes = c("ensembl_gene_id", "hgnc_symbol"),
+  filters = "ensembl_gene_id",
+  values = ensg_ids,
+  mart = mart
+)
+# Merge back to your data
+METAL_EUR_dat$ensembl_gene_id <- ensg_ids
+METAL_EUR_dat <- merge(METAL_EUR_dat, gene_map, by = "ensembl_gene_id", all.x = TRUE)
+# 4️⃣ Write the combined results
+fwrite(METAL_EUR_dat, file = "/Users/jakemann/FUSION/fusion_twas-master/METAL_EUR_twas_res.txt", sep = "\t")
+
+# 1️⃣ List all the FUSION output files
+files <- list.files(
+  path = "/Users/jakemann/FUSION/fusion_twas-master/",
+  pattern = "METAL_EAS_[0-9]*\\.dat$",
+  full.names = TRUE
+)
+# 2️⃣ Read and bind all files together
+METAL_EAS_dat <- rbindlist(lapply(files, fread))
+# 3️⃣ Bonferroni correction for the TWAS.P column
+METAL_EAS_dat[, TWAS.P_adj := p.adjust(TWAS.P, method = "bonferroni")]
+# get gene names
+# Connect to Ensembl
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+# Extract gene symbols for your ENSG IDs
+ensg_ids <- sub("\\..*$", "", METAL_EAS_dat$ID)
+gene_map <- getBM(
+  attributes = c("ensembl_gene_id", "hgnc_symbol"),
+  filters = "ensembl_gene_id",
+  values = ensg_ids,
+  mart = mart
+)
+# Merge back to your data
+METAL_EAS_dat$ensembl_gene_id <- ensg_ids
+METAL_EAS_dat <- merge(METAL_EAS_dat, gene_map, by = "ensembl_gene_id", all.x = TRUE)
+# 4️⃣ Write the combined results
+fwrite(METAL_EAS_dat, file = "/Users/jakemann/FUSION/fusion_twas-master/METAL_EAS_twas_res.txt", sep = "\t")
+
+# 1️⃣ List all the FUSION output files
+files <- list.files(
+  path = "/Users/jakemann/FUSION/fusion_twas-master/",
+  pattern = "mrmega_all_HCC_[0-9]*\\.dat$",
+  full.names = TRUE
+)
+# 2️⃣ Read and bind all files together
+mrmega_all_HCC_dat <- rbindlist(lapply(files, fread))
+# 3️⃣ Bonferroni correction for the TWAS.P column
+mrmega_all_HCC_dat[, TWAS.P_adj := p.adjust(TWAS.P, method = "bonferroni")]
+mrmega_all_HCC_dat <- mrmega_all_HCC_dat %>% rename(hgnc_symbol = ID)
+# 4️⃣ Write the combined results
+fwrite(mrmega_all_HCC_dat, file = "/Users/jakemann/FUSION/fusion_twas-master/mrmega_all_HCC_twas_res.txt", sep = "\t")
+
+
+# filter for sig and make summary table
+
+mrmega_sig <- filter(mrmega_dat, TWAS.P_adj<=.05)
+mrmega_sig$GWAS_p <- 2 * pnorm(-abs(mrmega_sig$BEST.GWAS.Z))
+mrmega_sig$eQTL_p <- 2 * pnorm(-abs(mrmega_sig$EQTL.Z))
+mrmega_sig = subset(mrmega_sig, select= c(CHR, P0, P1, hgnc_symbol, BEST.GWAS.ID, GWAS_p, EQTL.ID, eQTL_p, TWAS.P, TWAS.P_adj))
+# Rename columns for a clean presentation table
+setnames(mrmega_sig,
+         old = c("CHR", "P0", "P1", "hgnc_symbol",
+                 "BEST.GWAS.ID", "GWAS_p", "EQTL.ID",
+                 "eQTL_p", "TWAS.P", "TWAS.P_adj"),
+         new = c("Chromosome", "Start", "End", "Gene",
+                 "GWAS SNP", "P(GWAS)", "eQTL SNP",
+                 "P(eQTL)", "P(TWAS)", "Padj(TWAS)"))
+mrmega_sig <- mrmega_sig %>% arrange(Chromosome, Start)
+mrmega_sig$Analysis <- "mrmega"
+
+METAL_all_sig <- filter(METAL_all_dat, TWAS.P_adj<=.05)
+METAL_all_sig$GWAS_p <- 2 * pnorm(-abs(METAL_all_sig$BEST.GWAS.Z))
+METAL_all_sig$eQTL_p <- 2 * pnorm(-abs(METAL_all_sig$EQTL.Z))
+METAL_all_sig = subset(METAL_all_sig, select= c(CHR, P0, P1, hgnc_symbol, BEST.GWAS.ID, GWAS_p, EQTL.ID, eQTL_p, TWAS.P, TWAS.P_adj))
+# Rename columns for a clean presentation table
+setnames(METAL_all_sig,
+         old = c("CHR", "P0", "P1", "hgnc_symbol",
+                 "BEST.GWAS.ID", "GWAS_p", "EQTL.ID",
+                 "eQTL_p", "TWAS.P", "TWAS.P_adj"),
+         new = c("Chromosome", "Start", "End", "Gene",
+                 "GWAS SNP", "P(GWAS)", "eQTL SNP",
+                 "P(eQTL)", "P(TWAS)", "Padj(TWAS)"))
+METAL_all_sig <- METAL_all_sig %>% arrange(Chromosome, Start)
+METAL_all_sig$Analysis <- "METAL_all"
+
+METAL_EUR_sig <- filter(METAL_EUR_dat, TWAS.P_adj<=.05)
+METAL_EUR_sig$GWAS_p <- 2 * pnorm(-abs(METAL_EUR_sig$BEST.GWAS.Z))
+METAL_EUR_sig$eQTL_p <- 2 * pnorm(-abs(METAL_EUR_sig$EQTL.Z))
+METAL_EUR_sig = subset(METAL_EUR_sig, select= c(CHR, P0, P1, hgnc_symbol, BEST.GWAS.ID, GWAS_p, EQTL.ID, eQTL_p, TWAS.P, TWAS.P_adj))
+# Rename columns for a clean presentation table
+setnames(METAL_EUR_sig,
+         old = c("CHR", "P0", "P1", "hgnc_symbol",
+                 "BEST.GWAS.ID", "GWAS_p", "EQTL.ID",
+                 "eQTL_p", "TWAS.P", "TWAS.P_adj"),
+         new = c("Chromosome", "Start", "End", "Gene",
+                 "GWAS SNP", "P(GWAS)", "eQTL SNP",
+                 "P(eQTL)", "P(TWAS)", "Padj(TWAS)"))
+METAL_EUR_sig <- METAL_EUR_sig %>% arrange(Chromosome, Start)
+METAL_EUR_sig$Analysis <- "METAL_EUR"
+
+METAL_EAS_sig <- filter(METAL_EAS_dat, TWAS.P_adj<=.05)
+METAL_EAS_sig$GWAS_p <- 2 * pnorm(-abs(METAL_EAS_sig$BEST.GWAS.Z))
+METAL_EAS_sig$eQTL_p <- 2 * pnorm(-abs(METAL_EAS_sig$EQTL.Z))
+METAL_EAS_sig = subset(METAL_EAS_sig, select= c(CHR, P0, P1, hgnc_symbol, BEST.GWAS.ID, GWAS_p, EQTL.ID, eQTL_p, TWAS.P, TWAS.P_adj))
+# Rename columns for a clean presentation table
+setnames(METAL_EAS_sig,
+         old = c("CHR", "P0", "P1", "hgnc_symbol",
+                 "BEST.GWAS.ID", "GWAS_p", "EQTL.ID",
+                 "eQTL_p", "TWAS.P", "TWAS.P_adj"),
+         new = c("Chromosome", "Start", "End", "Gene",
+                 "GWAS SNP", "P(GWAS)", "eQTL SNP",
+                 "P(eQTL)", "P(TWAS)", "Padj(TWAS)"))
+METAL_EAS_sig <- METAL_EAS_sig %>% arrange(Chromosome, Start)
+METAL_EAS_sig$Analysis <- "METAL_EAS"
+
+mrmega_all_HCC_sig <- filter(mrmega_all_HCC_dat, TWAS.P_adj<=.05)
+mrmega_all_HCC_sig$GWAS_p <- 2 * pnorm(-abs(mrmega_all_HCC_sig$BEST.GWAS.Z))
+mrmega_all_HCC_sig$eQTL_p <- 2 * pnorm(-abs(mrmega_all_HCC_sig$EQTL.Z))
+mrmega_all_HCC_sig = subset(mrmega_all_HCC_sig, select= c(CHR, P0, P1, hgnc_symbol, BEST.GWAS.ID, GWAS_p, EQTL.ID, eQTL_p, TWAS.P, TWAS.P_adj))
+# Rename columns for a clean presentation table
+setnames(mrmega_all_HCC_sig,
+         old = c("CHR", "P0", "P1", "hgnc_symbol",
+                 "BEST.GWAS.ID", "GWAS_p", "EQTL.ID",
+                 "eQTL_p", "TWAS.P", "TWAS.P_adj"),
+         new = c("Chromosome", "Start", "End", "Gene",
+                 "GWAS SNP", "P(GWAS)", "eQTL SNP",
+                 "P(eQTL)", "P(TWAS)", "Padj(TWAS)"))
+mrmega_all_HCC_sig <- mrmega_all_HCC_sig %>% arrange(Chromosome, Start)
+mrmega_all_HCC_sig$Analysis <- "mrmega_LIHC"
+
+TWAS_sumtab <- rbind(mrmega_sig, mrmega_all_HCC_sig, METAL_all_sig, METAL_EUR_sig, METAL_EAS_sig)
+fwrite(TWAS_sumtab, file = "/Users/jakemann/FUSION/fusion_twas-master/TWAS_sumtab.txt", sep = "\t")
+
+
+## mrmega RWAS
+
+# 1️⃣ List all the FUSION output files
+files <- list.files(
+  path = "/Users/jakemann/FUSION/fusion_twas-master/",
+  pattern = "mrmega_all_RWAS_[0-9]*\\.dat$",
+  full.names = TRUE
+)
+# 2️⃣ Read and bind all files together
+mrmega_RWAS <- rbindlist(lapply(files, fread))
+# 3️⃣ Bonferroni correction for the TWAS.P column
+mrmega_RWAS[, TWAS.P_adj := p.adjust(TWAS.P, method = "bonferroni")]
+# get gene names
+
+# --- 1. Connect to Ensembl and get gene coordinates ---
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+genes <- getBM(
+  attributes = c("ensembl_gene_id", "hgnc_symbol", "chromosome_name", "start_position", "end_position"),
+  mart = mart
+)
+genes_dt <- as.data.table(genes)
+genes_dt[, chromosome_name := as.character(chromosome_name)]
+# --- 2. Prepare RWAS table ---
+RWAS_dt <- copy(mrmega_RWAS)
+RWAS_dt[, chr := as.character(CHR)]
+setnames(RWAS_dt, c("P0", "P1"), c("start", "end"))
+# --- 3. Set keys for overlap join ---
+setkey(genes_dt, chromosome_name, start_position, end_position)
+setkey(RWAS_dt, chr, start, end)
+# --- 4. Find overlaps ---
+overlaps <- foverlaps(RWAS_dt, genes_dt,
+                      by.x = c("chr", "start", "end"),
+                      by.y = c("chromosome_name", "start_position", "end_position"),
+                      type = "any", nomatch = 0L)
+# --- 5. Collapse multiple hgnc_symbols per region ID ---
+gene_per_region <- overlaps[, .(hgnc_symbol = paste(unique(hgnc_symbol), collapse = ",")),
+                            by = .(ID)]
+# --- 6. Merge back to original RWAS table ---
+mrmega_RWAS <- merge(mrmega_RWAS, gene_per_region, by = "ID", all.x = TRUE)
+# 4️⃣ Write the combined results
+fwrite(mrmega_RWAS, file = "/Users/jakemann/FUSION/fusion_twas-master/mrmega_all_RWAS_res.txt", sep = "\t")
+
+# filter for sig
+mrmega_RWAS_sig <- filter(mrmega_RWAS, TWAS.P_adj<=.05)
+mrmega_RWAS_sig$GWAS_p <- 2 * pnorm(-abs(mrmega_RWAS_sig$BEST.GWAS.Z))
+mrmega_RWAS_sig$eQTL_p <- 2 * pnorm(-abs(mrmega_RWAS_sig$EQTL.Z))
+mrmega_RWAS_sig = subset(mrmega_RWAS_sig, select= c(CHR, P0, P1, hgnc_symbol, BEST.GWAS.ID, GWAS_p, EQTL.ID, eQTL_p, TWAS.P, TWAS.P_adj))
+# Rename columns for a clean presentation table
+setnames(mrmega_RWAS_sig,
+         old = c("CHR", "P0", "P1", "hgnc_symbol",
+                 "BEST.GWAS.ID", "GWAS_p", "EQTL.ID",
+                 "eQTL_p", "TWAS.P", "TWAS.P_adj"),
+         new = c("Chromosome", "Start", "End", "Gene",
+                 "GWAS SNP", "P(GWAS)", "eQTL SNP",
+                 "P(eQTL)", "P(RWAS)", "Padj(RWAS)"))
+mrmega_RWAS_sig <- mrmega_RWAS_sig %>% arrange(Chromosome, Start)
+fwrite(mrmega_RWAS_sig, file = "/Users/jakemann/FUSION/fusion_twas-master/mrmega_RWAS_sig.txt", sep = "\t")
+
+## METAL_all RWAS
+# 1️⃣ List all the FUSION output files
+files <- list.files(
+  path = "/Users/jakemann/FUSION/fusion_twas-master/",
+  pattern = "METAL_all_RWAS_[0-9]*\\.dat$",
+  full.names = TRUE
+)
+# 2️⃣ Read and bind all files together
+METAL_RWAS <- rbindlist(lapply(files, fread))
+# 3️⃣ Bonferroni correction for the TWAS.P column
+METAL_RWAS[, TWAS.P_adj := p.adjust(TWAS.P, method = "bonferroni")]
+# get gene names
+
+# --- 1. Connect to Ensembl and get gene coordinates ---
+mart <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+genes <- getBM(
+  attributes = c("ensembl_gene_id", "hgnc_symbol", "chromosome_name", "start_position", "end_position"),
+  mart = mart
+)
+genes_dt <- as.data.table(genes)
+genes_dt[, chromosome_name := as.character(chromosome_name)]
+# --- 2. Prepare RWAS table ---
+RWAS_dt <- copy(METAL_RWAS)
+RWAS_dt[, chr := as.character(CHR)]
+setnames(RWAS_dt, c("P0", "P1"), c("start", "end"))
+# --- 3. Set keys for overlap join ---
+setkey(genes_dt, chromosome_name, start_position, end_position)
+setkey(RWAS_dt, chr, start, end)
+# --- 4. Find overlaps ---
+overlaps <- foverlaps(RWAS_dt, genes_dt,
+                      by.x = c("chr", "start", "end"),
+                      by.y = c("chromosome_name", "start_position", "end_position"),
+                      type = "any", nomatch = 0L)
+# --- 5. Collapse multiple hgnc_symbols per region ID ---
+gene_per_region <- overlaps[, .(hgnc_symbol = paste(unique(hgnc_symbol), collapse = ",")),
+                            by = .(ID)]
+# --- 6. Merge back to original RWAS table ---
+METAL_RWAS <- merge(METAL_RWAS, gene_per_region, by = "ID", all.x = TRUE)
+# 4️⃣ Write the combined results
+fwrite(METAL_RWAS, file = "/Users/jakemann/FUSION/fusion_twas-master/METAL_all_RWAS_res.txt", sep = "\t")
+
+# filter for sig
+METAL_RWAS_sig <- filter(METAL_RWAS, TWAS.P_adj<=.05)
+METAL_RWAS_sig$GWAS_p <- 2 * pnorm(-abs(METAL_RWAS_sig$BEST.GWAS.Z))
+METAL_RWAS_sig$eQTL_p <- 2 * pnorm(-abs(METAL_RWAS_sig$EQTL.Z))
+METAL_RWAS_sig = subset(METAL_RWAS_sig, select= c(CHR, P0, P1, hgnc_symbol, BEST.GWAS.ID, GWAS_p, EQTL.ID, eQTL_p, TWAS.P, TWAS.P_adj))
+# Rename columns for a clean presentation table
+setnames(METAL_RWAS_sig,
+         old = c("CHR", "P0", "P1", "hgnc_symbol",
+                 "BEST.GWAS.ID", "GWAS_p", "EQTL.ID",
+                 "eQTL_p", "TWAS.P", "TWAS.P_adj"),
+         new = c("Chromosome", "Start", "End", "Gene",
+                 "GWAS SNP", "P(GWAS)", "eQTL SNP",
+                 "P(eQTL)", "P(RWAS)", "Padj(RWAS)"))
+METAL_RWAS_sig <- METAL_RWAS_sig %>% arrange(Chromosome, Start)
+fwrite(METAL_RWAS_sig, file = "/Users/jakemann/FUSION/fusion_twas-master/METAL_RWAS_sig.txt", sep = "\t")
+
+RWAS_sumtab <- rbind(mrmega_RWAS_sig, METAL_RWAS_sig)
+fwrite(RWAS_sumtab, file = "/Users/jakemann/FUSION/fusion_twas-master/RWAS_sumtab.txt", sep = "\t")
+
+
+

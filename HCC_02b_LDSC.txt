@@ -1,0 +1,395 @@
+## check for overlap using ldsc
+# convert all files to grch37
+
+### 
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/")
+libdir <- paste(Sys.getenv('HOME'), "R/library", getRversion(), Sys.getenv('BB_APPS_BASE'), sep = "/")
+.libPaths(c("/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(plotly)
+library(ggtext)
+
+setDTthreads(threads = 32)
+
+# Define directories
+input_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed"
+output_dir <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input"
+
+# List all matching files
+files <- list.files(input_dir, pattern = "mun38\\.txt\\.gz$", full.names = TRUE)
+
+# Loop through each file
+for (file in files) {
+  base <- sub("mun38\\.txt\\.gz$", "", basename(file))
+  out_file <- file.path(output_dir, paste0(base, "_mun37.txt.gz"))
+  
+  # Skip if output file already exists
+  if (file.exists(out_file)) {
+    message("Skipping (already done): ", basename(out_file))
+    next
+  }
+  
+  message("Processing: ", basename(file))
+  
+  # Read file
+  data38 <- fread(file, select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+  
+  # Liftover
+  data37 <- liftover(data38, convert_ref_genome = "hg19", ref_genome = "hg38")
+  
+  # Write out
+  fwrite(data37, file = out_file, sep = "\t", compress = "gzip")
+  
+  # Clean up memory
+  rm(data38, data37)
+  gc()
+}
+
+
+## loop to munge the sumstats (run locally)
+
+# decompress all the files
+INPUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/input"
+
+for file in "$INPUT_DIR"/*.gz; do
+    echo "Uncompressing $(basename "$file") ..."
+    gunzip -k "$file"
+done
+
+
+###### munge all the sumstats
+
+#pip install ldsc
+
+cd ~
+cd ldsc
+python -m venv myenv
+source myenv/bin/activate 
+
+
+INPUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/input"
+OUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/munged"
+HM3_SNPLIST="/Users/jakemann/Documents/MonoGen_LivDis/LDSC/LDSCORE_w_hm3.snplist"
+
+# Define sample sizes for each cohort
+declare -A N_MAP
+N_MAP=(
+  ["AOU"]=62559
+  ["BBJ"]=317191
+  ["bcm"]=186269
+  ["CKBB"]=113041
+  ["decode"]=69019
+  ["Finngen"]=166938
+  ["intermountain"]=13769
+  ["KoGES"]=7819
+  ["MVP_AFR"]=166079
+  ["MVP_AMR"]=107087
+  ["MVP_EUR"]=484820
+  ["plco"]=25669
+  ["TPMI"]=812033
+  ["Trepo"]=146992
+  ["UKBB"]=63579
+)
+
+# Loop through all files
+for file in ${INPUT_DIR}/*mun37.txt; do
+    base=$(basename "$file" .txt)
+    
+    # Extract cohort name from the file name
+    # assuming cohort name is the first part of the file name (before any underscores)
+    cohort="${base%%_*}"
+    
+    # Get the sample size for this cohort
+    N=${N_MAP[$cohort]}
+    
+    if [ -z "$N" ]; then
+        echo "Warning: Sample size N not found for $cohort, skipping $file"
+        continue
+    fi
+    
+    echo "Munging $base with N=$N ..."
+    
+    cd /Users/jakemann/ldsc || exit 1
+    ./munge_sumstats.py \
+        --sumstats "$file" \
+        --N "$N" \
+        --a1 A1 --a2 A2 --p P --snp SNP --signed-sumstats BETA,0 \
+        --merge-alleles "$HM3_SNPLIST" \
+        --out "${OUT_DIR}/${base}"
+done
+
+
+
+### pairwise comparisons
+cd ~
+cd ldsc
+python -m venv myenv
+source myenv/bin/activate 
+
+
+MUNGED_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/munged"
+OUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/results"
+LDSC_DIR="/Users/jakemann/ldsc"
+REF_EUR="/Users/jakemann/Documents/MonoGen_LivDis/LDSC/eur_w_ld_chr"
+
+# bcm comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/bcm_mun37.sumstats.gz,$MUNGED_DIR/decode_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/bcm_vs_decode"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/bcm_mun37.sumstats.gz,$MUNGED_DIR/Finngen_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/bcm_vs_Finngen"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/bcm_mun37.sumstats.gz,$MUNGED_DIR/intermountain_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/bcm_vs_intermountain"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/bcm_mun37.sumstats.gz,$MUNGED_DIR/MVP_EUR_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/bcm_vs_MVP_EUR"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/bcm_mun37.sumstats.gz,$MUNGED_DIR/Trepo_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/bcm_vs_Trepo"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/bcm_mun37.sumstats.gz,$MUNGED_DIR/UKBB_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/bcm_vs_UKBB"
+
+# decode comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/decode_mun37.sumstats.gz,$MUNGED_DIR/Finngen_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/decode_vs_Finngen"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/decode_mun37.sumstats.gz,$MUNGED_DIR/intermountain_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/decode_vs_intermountain"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/decode_mun37.sumstats.gz,$MUNGED_DIR/MVP_EUR_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/decode_vs_MVP_EUR"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/decode_mun37.sumstats.gz,$MUNGED_DIR/Trepo_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/decode_vs_Trepo"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/decode_mun37.sumstats.gz,$MUNGED_DIR/UKBB_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/decode_vs_UKBB"
+
+# Finngen comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/Finngen_mun37.sumstats.gz,$MUNGED_DIR/intermountain_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/Finngen_vs_intermountain"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/Finngen_mun37.sumstats.gz,$MUNGED_DIR/MVP_EUR_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/Finngen_vs_MVP_EUR"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/Finngen_mun37.sumstats.gz,$MUNGED_DIR/Trepo_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/Finngen_vs_Trepo"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/Finngen_mun37.sumstats.gz,$MUNGED_DIR/UKBB_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/Finngen_vs_UKBB"
+
+# intermountain comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/intermountain_mun37.sumstats.gz,$MUNGED_DIR/MVP_EUR_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/intermountain_vs_MVP_EUR"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/intermountain_mun37.sumstats.gz,$MUNGED_DIR/Trepo_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/intermountain_vs_Trepo"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/intermountain_mun37.sumstats.gz,$MUNGED_DIR/UKBB_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/intermountain_vs_UKBB"
+
+# MVP_EUR comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/MVP_EUR_mun37.sumstats.gz,$MUNGED_DIR/Trepo_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/MVP_EUR_vs_Trepo"
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/MVP_EUR_mun37.sumstats.gz,$MUNGED_DIR/UKBB_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/MVP_EUR_vs_UKBB"
+
+# Trepo comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/Trepo_mun37.sumstats.gz,$MUNGED_DIR/UKBB_mun37.sumstats.gz" --ref-ld-chr "$REF_EUR/" --w-ld-chr "$REF_EUR/" --out "$OUT_DIR/Trepo_vs_UKBB"
+
+
+
+### EAS comparisons
+
+   
+MUNGED_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/munged"
+OUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/results"
+LDSC_DIR="/Users/jakemann/ldsc"
+REF_DIR="/Users/jakemann/Documents/MonoGen_LivDis/LDSC/eas_ldscores"
+
+mkdir -p "$OUT_DIR"
+
+# BBJ comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/BBJ_mun37.sumstats.gz,$MUNGED_DIR/CKBB_mun37.sumstats.gz" \
+    --ref-ld-chr "$REF_DIR/" --w-ld-chr "$REF_DIR/" --out "$OUT_DIR/BBJ_vs_CKBB"
+
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/BBJ_mun37.sumstats.gz,$MUNGED_DIR/KoGES_mun37.sumstats.gz" \
+    --ref-ld-chr "$REF_DIR/" --w-ld-chr "$REF_DIR/" --out "$OUT_DIR/BBJ_vs_KoGES"
+
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/BBJ_mun37.sumstats.gz,$MUNGED_DIR/TPMI_mun37.sumstats.gz" \
+    --ref-ld-chr "$REF_DIR/" --w-ld-chr "$REF_DIR/" --out "$OUT_DIR/BBJ_vs_TPMI"
+
+# CKBB comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/CKBB_mun37.sumstats.gz,$MUNGED_DIR/KoGES_mun37.sumstats.gz" \
+    --ref-ld-chr "$REF_DIR/" --w-ld-chr "$REF_DIR/" --out "$OUT_DIR/CKBB_vs_KoGES"
+
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/CKBB_mun37.sumstats.gz,$MUNGED_DIR/TPMI_mun37.sumstats.gz" \
+    --ref-ld-chr "$REF_DIR/" --w-ld-chr "$REF_DIR/" --out "$OUT_DIR/CKBB_vs_TPMI"
+
+# KoGES comparisons
+"$LDSC_DIR/ldsc.py" --rg "$MUNGED_DIR/KoGES_mun37.sumstats.gz,$MUNGED_DIR/TPMI_mun37.sumstats.gz" \
+    --ref-ld-chr "$REF_DIR/" --w-ld-chr "$REF_DIR/" --out "$OUT_DIR/KoGES_vs_TPMI"
+
+
+
+
+
+
+
+#### for the results files
+
+## munging
+
+INPUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/input"
+OUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/munged"
+HM3_SNPLIST="/Users/jakemann/Documents/MonoGen_LivDis/LDSC/LDSCORE_w_hm3.snplist"
+
+FILES=("mrmega_37.txt" "METAL_all_37.txt.gz" "METAL_EUR_37.txt" "METAL_EAS_37.txt")
+
+for f in "${FILES[@]}"; do
+    infile="${INPUT_DIR}/${f}"
+    base="${f%.txt.gz}"
+    out_file="${OUT_DIR}/${base}.sumstats.gz"
+    
+    if [ -f "$out_file" ]; then
+        echo "Skipping (already munged): $base"
+        continue
+    fi
+    
+    echo "Munging $base ..."
+    
+    cd /Users/jakemann/ldsc || exit 1
+    ./munge_sumstats.py \
+        --sumstats "$infile" \
+        --N 2733380 \
+        --a1 A1 --a2 A2 --p P --snp SNP --signed-sumstats BETA,0 \
+        --merge-alleles "$HM3_SNPLIST" \
+        --out "$OUT_DIR/${base}"
+done
+
+
+## heritability analysis
+
+MUNGED_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/munged"
+OUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/heritability"
+LDSC_DIR="/Users/jakemann/ldsc"
+REF_DIR="/Users/jakemann/Documents/MonoGen_LivDis/LDSC/eur_w_ld_chr"
+
+mkdir -p "$OUT_DIR"
+
+# mrmega_37
+python "${LDSC_DIR}/ldsc.py" \
+    --h2 "${MUNGED_DIR}/mrmega_37.txt.sumstats.gz" \
+    --ref-ld-chr "${REF_DIR}/" \
+    --w-ld-chr "${REF_DIR}/" \
+    --out "${OUT_DIR}/mrmega_37_h2"
+
+# METAL_all_37
+python "${LDSC_DIR}/ldsc.py" \
+    --h2 "${MUNGED_DIR}/METAL_all_37.txt.sumstats.gz" \
+    --ref-ld-chr "${REF_DIR}/" \
+    --w-ld-chr "${REF_DIR}/" \
+    --out "${OUT_DIR}/METAL_all_37_h2"
+
+# METAL_EUR_37
+python "${LDSC_DIR}/ldsc.py" \
+    --h2 "${MUNGED_DIR}/METAL_EUR_37.txt.sumstats.gz" \
+    --ref-ld-chr "${REF_DIR}/" \
+    --w-ld-chr "${REF_DIR}/" \
+    --out "${OUT_DIR}/METAL_EUR_37_h2"
+
+
+MUNGED_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/munged"
+OUT_DIR="/Users/jakemann/HCC_GWAS/LDSC_working/heritability"
+LDSC_DIR="/Users/jakemann/ldsc"
+REF_DIR="/Users/jakemann/Documents/MonoGen_LivDis/LDSC/eas_ldscores"
+
+# METAL_EAS_37
+python "${LDSC_DIR}/ldsc.py" \
+    --h2 "${MUNGED_DIR}/METAL_EAS_37.txt.sumstats.gz" \
+    --ref-ld-chr "${REF_DIR}/" \
+    --w-ld-chr "${REF_DIR}/" \
+    --out "${OUT_DIR}/METAL_EAS_37_h2"
+
+
+
+### put results into a table
+library(dplyr)
+library(stringr)
+library(readr)
+library(purrr)
+
+# Directory containing LDSC result logs
+log_dir <- "/Users/jakemann/HCC_GWAS/LDSC_working/results/"
+
+# Get all log files (adjust pattern if your logs end with .log or .out)
+log_files <- list.files(log_dir, pattern = "\\.log$", full.names = TRUE)
+
+# Function to extract the final summary line from an LDSC log file
+extract_ldsc_results <- function(file) {
+  lines <- readLines(file)
+  
+  # Find the line where the summary table starts
+  start_line <- grep("Summary of Genetic Correlation Results", lines)
+  
+  if (length(start_line) == 0) {
+    return(NULL)
+  }
+  
+  # The summary data is typically 3 lines after that header (header + data)
+  # Find the table header and data lines
+  header_line <- lines[start_line + 1]
+  data_line <- lines[start_line + 2]
+  
+  # Split into columns by whitespace
+  header <- str_split(str_squish(header_line), "\\s+")[[1]]
+  data <- str_split(str_squish(data_line), "\\s+")[[1]]
+  
+  # If the columns mismatch (rare), fill missing
+  if (length(data) < length(header)) {
+    data <- c(data, rep(NA, length(header) - length(data)))
+  }
+  
+  # Make into data frame
+  df <- as.data.frame(t(data), stringsAsFactors = FALSE)
+  names(df) <- header
+  
+  # Add file name for traceability
+  df$file <- basename(file)
+  
+  return(df)
+}
+
+# Apply to all log files and combine
+ldsc_summary <- map_dfr(log_files, extract_ldsc_results)
+
+# Clean up file paths in p1 and p2 for readability
+ldsc_summary <- ldsc_summary %>%
+  mutate(p1 = basename(p1),
+         p2 = basename(p2))
+
+## further formatting
+
+library(dplyr)
+library(stringr)
+
+# Assuming your table is called ldsc_summary
+ldsc_summary$gcov_int_se <- as.numeric(ldsc_summary$gcov_int_se)
+ldsc_summary$gcov_int <- as.numeric(ldsc_summary$gcov_int)
+ldsc_tidy <- ldsc_summary %>%
+  # Move file column first and clean it
+  relocate(file) %>%
+  mutate(
+    file = str_remove(file, "\\.log$"),        # remove .log
+    file = str_replace_all(file, "_", " ")     # replace underscores with spaces
+  ) %>%
+  # Keep only file, gcov_int, gcov_int_se
+  select(file, gcov_int, gcov_int_se) %>%
+  # Calculate 95% confidence intervals
+  mutate(
+    ci_lower = gcov_int - 1.96 * gcov_int_se,
+    ci_upper = gcov_int + 1.96 * gcov_int_se,
+    gcov_formatted = sprintf("%.4f (%.4f)", gcov_int, gcov_int_se),
+    ci_formatted = sprintf("[%.4f – %.4f]", ci_lower, ci_upper)
+  ) %>%
+  # Keep only the formatted columns for display
+  select(file, gcov_formatted, ci_formatted)
+
+ldsc_tidy
+fwrite(ldsc_tidy, "SupTab2.txt", sep="\t")
+
+
+
+
+
+
+

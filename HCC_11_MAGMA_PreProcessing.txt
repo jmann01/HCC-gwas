@@ -1,0 +1,99 @@
+## MAGMA analysis for gene sets
+
+# installation
+#cd /rds/projects/m/mannjp-mann-lab/HCC_GWAS/
+#mkdir MAGMA
+#cd MAGMA
+# upload magma_v1.10_static.zip
+#unzip magma_v1.10_static.zip
+#./magma --version
+
+# get reference files - https://cncr.nl/research/magma/
+# Gene locations, build 38 - NCBI38.zip
+# Gene locations, build 37 - NCBI37.3.zip
+# 1000G LD panels: g1000_eur.zip, g1000_eas.zip, g1000_afr.zip, g1000_amr.zip
+# Gene sets - https://www.gsea-msigdb.org/gsea/downloads.jsp
+#unzip -o NCBI38.zip
+#unzip -o NCBI37.3.zip
+#unzip -o g1000_eur.zip
+##unzip -o g1000_eas.zip
+#unzip -o g1000_afr.zip
+#unzip -o g1000_amr.zip
+
+## prep all data in R
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/")
+libdir <- paste(Sys.getenv('HOME'), "R/library", getRversion(), Sys.getenv('BB_APPS_BASE'), sep = "/")
+.libPaths(c("/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/homes/m/mannjp/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+library(fs)
+library(data.table)
+library(tidyverse)
+library(tidyverse)
+library(R.utils)
+library(data.table)
+library(ggplot2)
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(data.table)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(data.table)
+library(tidyverse)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(susieR)
+library(plotly)
+library(ggtext)    
+
+setDTthreads(threads = 32)
+
+# List of cohort names
+cohorts <- c("AOU","MVP_EUR","MVP_AFR","MVP_AMR","KoGES","BBJ",
+             "Finngen","plco","bcm","CKBB","UKBB","decode",
+             "intermountain","Trepo","TPMI")
+
+# Base paths
+input_path  <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_data_raw/raw_processed"
+output_path <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MAGMA/MAGMA_input"
+
+# Loop over cohorts to convert into 37 and write necessary files
+for(cohort in cohorts){
+  
+  # Build input file path
+  infile <- file.path(input_path, paste0(cohort, "mun38.txt.gz"))
+  
+  # Read input
+  dt <- fread(infile, select = c("SNP", "CHR", "BP", "P"))
+  
+  # Lift over coordinates from hg38 → hg19
+  dt_lift <- liftover(dt, convert_ref_genome = "hg19", ref_genome = "hg38")
+  
+  # Write SNP list
+  snplist_file <- file.path(output_path, paste0(cohort, ".snplist"))
+  fwrite(dt_lift[, .(SNP, CHR, BP)], file = snplist_file, sep = "\t")
+  
+  # Write input file (SNP + P)
+  input_file <- file.path(output_path, paste0(cohort, ".input.txt"))
+  fwrite(dt_lift[, .(SNP, P)], file = input_file, sep = "\t")
+  
+  message("Processed: ", cohort)
+}
+
+
+
+

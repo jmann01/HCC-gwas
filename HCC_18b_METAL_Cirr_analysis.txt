@@ -1,0 +1,530 @@
+### processing of cirrhosis only metan in METAL
+
+
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/")
+libdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+.libPaths(c("/rds/projects/m/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(plotly)
+library(ggtext)    
+
+setDTthreads(threads = 32)
+
+
+
+
+METAL_cirr_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/METAL/METAL_output/METAL_cirr1.tbl.gz", select = c("MarkerName", "Allele1", "Allele2", "P-value", "Zscore", "Weight", "Freq1", "Direction"))
+# Function to calculate beta and SE from a table
+add_beta_se <- function(df, z_col = "Z", n_col = "N", maf_col = "MAF") {
+  df$SE <- 1 / sqrt(2 * df[[n_col]] * df[[maf_col]] * (1 - df[[maf_col]]))
+  df$beta <- df[[z_col]] * df$SE
+  return(df)
+}
+METAL_cirr_res <- METAL_cirr_res %>% dplyr::rename("SNP" = "MarkerName", "P" = "P-value", ref = Allele2, alt = Allele1, Z = Zscore, MAF = Freq1, N = Weight)
+METAL_cirr_res <- add_beta_se(METAL_cirr_res)
+METAL_cirr_res[, c("Z") := NULL]
+# munge to annotate with CHR and BP
+MungeSumstats::format_sumstats(METAL_cirr_res, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = FALSE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, sort_coordinates = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_cirr_sumstats_v2.txt.gz")
+rm(METAL_cirr_res)
+gc(verbose = TRUE)
+
+METAL_cirr_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_cirr_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA", "DIRECTION"))
+# Patterns to exclude
+bad_patterns <- c("?+", "+?", "-?", "?-")
+# Filter out rows where DIRECTION matches any of these
+METAL_cirr_res_clean <- METAL_cirr_res %>%
+  filter(!str_detect(DIRECTION, fixed(bad_patterns[1])) &
+         !str_detect(DIRECTION, fixed(bad_patterns[2])) &
+         !str_detect(DIRECTION, fixed(bad_patterns[3])) &
+         !str_detect(DIRECTION, fixed(bad_patterns[4])))
+METAL_cirr_37<-liftover(METAL_cirr_res_clean, convert_ref_genome = "hg19", ref_genome = "hg38")
+METAL_cirr_37 <- METAL_cirr_37 %>% arrange(CHR, BP)
+fwrite(METAL_cirr_37[, .(CHR, BP, SNP, A1, A2, P)], file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_cirr_FUMA_v2.txt.gz", sep = "\t")
+rm(METAL_cirr_37)
+gc(verbose = TRUE)
+METAL_cirr_res_clean <- METAL_cirr_res_clean %>% arrange(CHR, BP)
+
+METAL_cirr_res <- METAL_cirr_res_clean[P <= 0.1]
+# ---- Load libraries ----
+library(dplyr)
+library(data.table)
+library(ggplot2)
+library(ggtext)
+
+# ---- Define thresholds ----
+sig <- 5e-8
+suggest <- 1e-6
+
+# ---- Compute cumulative BP positions ----
+data_cum <- METAL_cirr_res |>
+  group_by(CHR) |>
+  summarise(max_BP = max(BP)) |>
+  mutate(BP_add = lag(cumsum(as.numeric(max_BP)), default = 0)) |>
+  dplyr::select(CHR, BP_add)
+
+METAL_cirr_res <- METAL_cirr_res |>
+  inner_join(data_cum, by = "CHR") |>
+  mutate(BP_cum = as.numeric(BP) + as.numeric(BP_add))
+
+axis_set <- METAL_cirr_res |>
+  group_by(CHR) |>
+  summarize(center = mean(BP_cum))
+
+# ---- Compute -log10(P) and transformed y ----
+METAL_cirr_res <- METAL_cirr_res |>
+  mutate(logP = -log10(P))
+
+transform_y <- function(y) ifelse(y <= 15, y, 15 + log10(y - 14))
+METAL_cirr_res <- METAL_cirr_res |>
+  mutate(y_trans = transform_y(logP))
+
+ylim <- max(METAL_cirr_res$y_trans, na.rm = TRUE) + 1
+
+# =======================================================================
+# ⚡️ FAST ANNOTATION STEP: ±5 kb loci classification using data.table
+# =======================================================================
+
+setDT(METAL_cirr_res)
+
+# ---- Define significant and suggestive regions ----
+sig_regions <- METAL_cirr_res[P < sig, .(CHR, start = BP - 35000, end = BP + 35000, category = "Significant")]
+suggest_regions <- METAL_cirr_res[P >= sig & P < suggest, .(CHR, start = BP - 35000, end = BP + 35000, category = "Suggestive")]
+
+regions <- rbind(sig_regions, suggest_regions)
+
+# ---- Prepare SNP table for overlap ----
+METAL_cirr_res_dt <- METAL_cirr_res[, .(CHR, BP)]
+METAL_cirr_res_dt[, `:=`(start = BP, end = BP)]
+
+# ---- Set keys for overlap ----
+setkey(METAL_cirr_res_dt, CHR, start, end)
+setkey(regions, CHR, start, end)
+
+# ---- Perform fast overlap ----
+METAL_cirr_res_annot <- foverlaps(METAL_cirr_res_dt, regions, by.x = c("CHR", "start", "end"),
+                              type = "any", nomatch = 0L)
+
+# ---- Handle multiple overlaps: keep strongest (Significant > Suggestive) ----
+METAL_cirr_res_annot[, category := ifelse(any(category == "Significant"),
+                                      "Significant", "Suggestive"),
+                 by = .(CHR, BP)]
+
+# ---- Get unique annotations ----
+METAL_cirr_res_annot_unique <- unique(METAL_cirr_res_annot[, .(CHR, BP, category)])
+
+# ---- Merge annotations back ----
+METAL_cirr_res <- merge(METAL_cirr_res, METAL_cirr_res_annot_unique,
+                    by = c("CHR", "BP"), all.x = TRUE)
+METAL_cirr_res[is.na(category), category := "Other"]
+
+# =======================================================================
+# 🎨 Manhattan Plot
+# =======================================================================
+
+manhattan_plot <- ggplot(METAL_cirr_res, aes(x = BP_cum, y = y_trans)) +
+  # Threshold lines
+  geom_hline(yintercept = transform_y(-log10(sig)), color = "red2", linetype = "dashed") +
+  geom_hline(yintercept = transform_y(-log10(suggest)), color = "grey40", linetype = "dashed") +
+  
+  # Background by chromosome
+  geom_point(aes(color = as.factor(CHR)), alpha = 0.6, size = 1) +
+  
+  # Overlay significant/suggestive loci
+  geom_point(data = filter(METAL_cirr_res, category == "Suggestive"),
+             color = "orange", size = 1.3, alpha = 0.9) +
+  geom_point(data = filter(METAL_cirr_res, category == "Significant"),
+             color = "red", size = 1.5, alpha = 0.9) +
+  
+  # X/Y axes
+  scale_x_continuous(
+    expand = c(0, 1),
+    labels = axis_set$CHR,
+    breaks = axis_set$center
+  ) +
+  scale_y_continuous(
+    expand = c(0, 0),
+    limits = c(0, ylim),
+    breaks = c(0, 5, 10, 15, transform_y(20), transform_y(50), transform_y(100)),
+    labels = c("0", "5", "10", "15", "20", "50", "100")
+  ) +
+  
+  # Alternating chromosome colors
+  scale_color_manual(values = rep(c("#7DA0CA", "#4361A0"),
+                                  length.out = length(unique(METAL_cirr_res$CHR)))) +
+  
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5)
+  )
+
+# ---- Save ----
+ggsave("manhattan_METAL_cirr.png", manhattan_plot,
+       bg = "white", width = 12, height = 5, units = "in")
+
+
+
+### look at specific results
+rm()
+METAL_cirr_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_cirr_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA", "DIRECTION"))
+# Patterns to exclude
+bad_patterns <- c("?+", "+?", "-?", "?-")
+# Filter out rows where DIRECTION matches any of these
+METAL_cirr_res_clean <- METAL_cirr_res %>%
+  filter(!str_detect(DIRECTION, fixed(bad_patterns[1])) &
+         !str_detect(DIRECTION, fixed(bad_patterns[2])) &
+         !str_detect(DIRECTION, fixed(bad_patterns[3])) &
+         !str_detect(DIRECTION, fixed(bad_patterns[4])))
+
+METAL_cirr_res_clean <- METAL_cirr_res_clean %>%
+  mutate(
+    # two-sided Z statistic from p-value
+    Z = qnorm(1 - P/2),
+    # compute SE from beta and Z
+    SE = BETA / Z
+  )
+
+sig_genes <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/Results/sig_genes.txt")
+
+# select only the columns you want from METAL
+metal_sub <- METAL_cirr_res_clean %>%
+  dplyr::select(SNP, BETA, SE, DIRECTION, P)
+
+# optional: create Beta(SE) string
+metal_sub <- metal_sub %>%
+  mutate(Beta_SE = paste0(round(BETA, 3), " (", round(SE, 3), ")"))
+
+# join with sig_genes
+sig_genes_annot <- sig_genes %>%
+  left_join(metal_sub, by = c("rsID" = "SNP")) %>%
+  # optional: keep Beta(SE) column
+  mutate(`Beta(SE)_METAL` = Beta_SE) %>%
+  dplyr::select(-Beta_SE)
+
+## get proxies where lookup var is blank
+
+library(data.table)
+library(dplyr)
+library(LDlinkR)
+library(purrr)
+
+# --- User parameters ---
+LDlink_token <- "###"  # replace with your actual token
+pop <- "EUR"                       # LD population
+r2_threshold <- 0.7                # minimum r^2 for proxy
+
+# --- Load sig_genes ---
+sig_genes <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/Results/sig_genes.txt")
+
+# --- Prepare METAL summary stats ---
+metal_sub <- METAL_cirr_res_clean %>%
+  mutate(
+    SE = BETA / qnorm(1 - P/2),                     # compute SE if needed
+    Beta_SE = paste0(round(BETA,3), " (", signif(SE,3), ")")
+  ) %>%
+  dplyr::select(SNP, BETA, SE, DIRECTION, P, Beta_SE)
+
+# --- Identify missing SNPs ---
+missing_snps <- sig_genes$rsID[!sig_genes$rsID %in% metal_sub$SNP]
+
+# Get proxies for all missing SNPs
+#proxy_files <- LDproxy_batch(snp = missing_snps, pop = pop, r2d = "r2", token = LDlink_token)
+
+
+library(data.table)
+library(dplyr)
+library(purrr)
+
+# Folder where LDproxy_batch output files are stored
+proxy_folder <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/"
+
+# List all files starting with "rs"
+proxy_files <- list.files(proxy_folder, pattern = "^rs.*\\.txt$", full.names = TRUE)
+
+# Read all files, add a column for the query SNP (from the filename)
+proxy_df <- map_dfr(proxy_files, function(f) {
+  df <- fread(f, sep = "\t")
+  
+  # Remove extra first column if it exists (V1)
+  if("V1" %in% colnames(df)) df <- df %>% select(-V1)
+  
+  # Annotate with the original SNP (strip folder and "_grch37.txt")
+  df$query_rsID <- gsub("_grch37\\.txt$", "", basename(f))
+  df
+})
+
+# Keep only strong proxies and best per query
+proxy_df <- proxy_df %>%
+  rename(proxy_rsID = RS_Number) %>%
+  filter(R2 >= 0.8) %>%
+  group_by(query_rsID) %>%
+  ungroup()
+
+
+
+# proxy_df has: query_rsID, proxy_rsID
+proxy_map <- proxy_df %>%
+  select(query_rsID, proxy_rsID)
+
+library(dplyr)
+
+# --- Step 1: subset only SNPs that had proxies ---
+sig_annot_proxy <- sig_genes_annot %>%
+  filter(rsID %in% proxy_map$query_rsID)
+
+# Ensure proxy_rsID exists
+sig_annot_proxy <- sig_genes_annot %>%
+  filter(rsID %in% proxy_map$query_rsID) %>%
+  left_join(proxy_map, by = c("rsID" = "query_rsID")) %>%
+  mutate(
+    proxy_rsID = ifelse(is.na(proxy_rsID), rsID, proxy_rsID)
+  )
+
+# Now join to METAL using proxy_rsID
+metal_sub_proxy <- METAL_cirr_res_clean %>%
+  filter(SNP %in% sig_annot_proxy$proxy_rsID) %>%
+  mutate(
+    SE = BETA / qnorm(1 - P/2),
+    Beta_SE = paste0(round(BETA,3), " (", signif(SE,3), ")")
+  ) %>%
+  select(SNP, BETA, SE, DIRECTION, P, Beta_SE)
+
+sig_annot_proxy <- sig_annot_proxy %>%
+  select(
+    rsID,
+    Gene,
+    uniqID,
+    `Beta(SE)`,
+    `P(METAL-all)`,
+    proxy_rsID
+  )
+
+sig_annot_proxy <- sig_annot_proxy %>%
+  left_join(metal_sub_proxy, by = c("proxy_rsID" = "SNP")) %>%
+  mutate(
+    Beta_SE_METAL = Beta_SE,
+    proxy_flag = TRUE
+  ) %>%
+  select(-Beta_SE)
+
+
+# --- Step 3: subset final columns for consistency ---
+sig_annot_proxy <- sig_annot_proxy %>%
+  select(
+    rsID,
+    Gene,
+    uniqID,
+    `Beta(SE)`,
+    `P(METAL-all)`,
+    DIRECTION,
+    P,
+    Beta_SE_METAL,
+    proxy_flag
+  )
+
+# --- Step 4: optionally combine with original annotated SNPs ---
+sig_genes_final_combined <- bind_rows(
+  sig_genes_final %>% filter(!proxy_flag),  # original SNPs without proxies
+  sig_annot_proxy                            # SNPs with proxies
+)
+
+
+sig_genes_final_combined <- sig_genes_final_combined %>% group_by(Gene) %>% arrange(P) %>% slice(1)
+sig_genes_final_combined$P_adj <- p.adjust(sig_genes_final_combined$P, method = "bonferroni")
+fwrite(sig_genes_final_combined, "cirr_sig.txt", sep="\t")
+
+####### repeat for nonsig genes
+
+nonsig_genes <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/Results/nonsig_genes.txt")
+
+# select only the columns you want from METAL
+metal_sub <- METAL_cirr_res_clean %>%
+  dplyr::select(SNP, BETA, SE, DIRECTION, P)
+
+# optional: create Beta(SE) string
+metal_sub <- metal_sub %>%
+  mutate(Beta_SE = paste0(round(BETA, 3), " (", round(SE, 3), ")"))
+
+# join with nonsig_genes
+nonsig_genes_annot <- nonsig_genes %>%
+  left_join(metal_sub, by = c("rsID" = "SNP")) %>%
+  # optional: keep Beta(SE) column
+  mutate(`Beta(SE)_METAL` = Beta_SE) %>%
+  dplyr::select(-Beta_SE)
+
+## get proxies where lookup var is blank
+
+library(data.table)
+library(dplyr)
+library(LDlinkR)
+library(purrr)
+
+# --- User parameters ---
+LDlink_token <- "###"  # replace with your actual token
+pop <- "EUR"                       # LD population
+r2_threshold <- 0.7                # minimum r^2 for proxy
+
+# --- Load nonsig_genes ---
+nonsig_genes <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/Results/nonsig_genes.txt")
+
+# --- Prepare METAL summary stats ---
+metal_sub <- METAL_cirr_res_clean %>%
+  mutate(
+    SE = BETA / qnorm(1 - P/2),                     # compute SE if needed
+    Beta_SE = paste0(round(BETA,3), " (", signif(SE,3), ")")
+  ) %>%
+  dplyr::select(SNP, BETA, SE, DIRECTION, P, Beta_SE)
+
+# --- Identify missing SNPs ---
+missing_snps <- nonsig_genes$rsID[!nonsig_genes$rsID %in% metal_sub$SNP]
+
+# Get proxies for all missing SNPs
+#proxy_files <- LDproxy_batch(snp = missing_snps, pop = pop, r2d = "r2", token = LDlink_token)
+
+
+library(data.table)
+library(dplyr)
+library(purrr)
+
+# Folder where LDproxy_batch output files are stored
+proxy_folder <- "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/"
+
+# List all files starting with "rs"
+proxy_files <- list.files(proxy_folder, pattern = "^rs.*\\.txt$", full.names = TRUE)
+
+# Read all files, add a column for the query SNP (from the filename)
+proxy_df <- map_dfr(proxy_files, function(f) {
+  df <- fread(f, sep = "\t")
+  
+  # Remove extra first column if it exists (V1)
+  if("V1" %in% colnames(df)) df <- df %>% select(-V1)
+  
+  # Annotate with the original SNP (strip folder and "_grch37.txt")
+  df$query_rsID <- gsub("_grch37\\.txt$", "", basename(f))
+  df
+})
+
+# Keep only strong proxies and best per query
+proxy_df <- proxy_df %>%
+  rename(proxy_rsID = RS_Number) %>%
+  filter(R2 >= 0.8) %>%
+  group_by(query_rsID) %>%
+  ungroup()
+
+
+
+# proxy_df has: query_rsID, proxy_rsID
+proxy_map <- proxy_df %>%
+  select(query_rsID, proxy_rsID)
+
+library(dplyr)
+
+# --- Step 1: subset only SNPs that had proxies ---
+nonsig_annot_proxy <- nonsig_genes_annot %>%
+  filter(rsID %in% proxy_map$query_rsID)
+
+# Ensure proxy_rsID exists
+nonsig_annot_proxy <- nonsig_genes_annot %>%
+  filter(rsID %in% proxy_map$query_rsID) %>%
+  left_join(proxy_map, by = c("rsID" = "query_rsID")) %>%
+  mutate(
+    proxy_rsID = ifelse(is.na(proxy_rsID), rsID, proxy_rsID)
+  )
+
+# Now join to METAL using proxy_rsID
+metal_sub_proxy <- METAL_cirr_res_clean %>%
+  filter(SNP %in% nonsig_annot_proxy$proxy_rsID) %>%
+  mutate(
+    SE = BETA / qnorm(1 - P/2),
+    Beta_SE = paste0(round(BETA,3), " (", signif(SE,3), ")")
+  ) %>%
+  select(SNP, BETA, SE, DIRECTION, P, Beta_SE)
+
+nonsig_annot_proxy <- nonsig_annot_proxy %>%
+  select(
+    rsID,
+    Gene,
+    uniqID,
+    `Beta(SE)`,
+    `P(METAL-all)`,
+    proxy_rsID
+  )
+
+nonsig_annot_proxy <- nonsig_annot_proxy %>%
+  left_join(metal_sub_proxy, by = c("proxy_rsID" = "SNP")) %>%
+  mutate(
+    Beta_SE_METAL = Beta_SE,
+    proxy_flag = TRUE
+  ) %>%
+  select(-Beta_SE)
+
+
+# --- Step 3: subset final columns for consistency ---
+nonsig_annot_proxy <- nonsig_annot_proxy %>%
+  select(
+    rsID,
+    Gene,
+    uniqID,
+    `Beta(SE)`,
+    `P(METAL-all)`,
+    DIRECTION,
+    P,
+    Beta_SE_METAL,
+    proxy_flag
+  )
+
+nonsig_genes_annot <- nonsig_genes_annot %>% rename(Beta_SE_METAL="Beta(SE)_METAL")
+nonsig_genes_final <- nonsig_genes_annot %>%
+  select(
+    rsID,
+    Gene,
+    uniqID,
+    `Beta(SE)`,
+    `P(METAL-all)`,
+    DIRECTION,
+    P,
+    Beta_SE_METAL
+  )
+nonsig_genes_final$proxy_flag <- FALSE  # logical FALSE, not character
+
+
+
+# --- Step 4: optionally combine with original annotated SNPs ---
+nonsig_genes_final_combined <- bind_rows(
+  nonsig_genes_final ,  # original SNPs without proxies
+  nonsig_annot_proxy                            # SNPs with proxies
+)
+
+
+nonsig_genes_final_combined <- nonsig_genes_final_combined %>% group_by(Gene) %>% arrange(P) %>% slice(1)
+nonsig_genes_final_combined$P_adj <- p.adjust(nonsig_genes_final_combined$P, method = "bonferroni")
+fwrite(nonsig_genes_final_combined, "cirr_nonsig.txt", sep="\t")
+
+
+
+

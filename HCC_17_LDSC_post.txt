@@ -1,0 +1,563 @@
+## check for overlap using ldsc
+# convert all files to grch37
+
+### 
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/")
+libdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+.libPaths(c("/rds/projects/m/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(plotly)
+library(ggtext)
+
+setDTthreads(threads = 32)
+
+# prepare sumstats files
+
+## also do for summary results files to estimate heritability
+mrmega_38 <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/mrmega_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "NEA", "EA", "P", "beta"))
+mrmega_38 <- mrmega_38 %>% dplyr::rename("BETA" = "beta", "A1" = EA, "A2" = NEA)
+mrmega_37 <-liftover(mrmega_38, convert_ref_genome = "hg19", ref_genome = "hg38")
+fwrite(mrmega_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/mrmega_37.txt.gz", sep = "\t")
+rm(mrmega_37)
+rm(mrmega_38)
+
+METAL_all_38 <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_all_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_all_37 <-liftover(METAL_all_38, convert_ref_genome = "hg19", ref_genome = "hg38")
+fwrite(METAL_all_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/METAL_all_37.txt.gz", sep = "\t")
+rm(METAL_all_37)
+rm(METAL_all_38)
+
+METAL_EUR_38 <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EUR_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_EUR_37 <-liftover(METAL_EUR_38, convert_ref_genome = "hg19", ref_genome = "hg38")
+fwrite(METAL_EUR_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/METAL_EUR_37.txt.gz", sep = "\t")
+rm(METAL_EUR_37)
+rm(METAL_EUR_38)
+
+METAL_EAS_38 <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EAS_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_EAS_37 <-liftover(METAL_EAS_38, convert_ref_genome = "hg19", ref_genome = "hg38")
+fwrite(METAL_EAS_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/METAL_EAS_37.txt.gz", sep = "\t")
+rm(METAL_EAS_37)
+rm(METAL_EAS_38)
+
+
+## munge metan results sumstats
+
+METAL_all <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/METAL_all_37.txt.gz")
+METAL_all <- METAL_all %>% rename(other_allele = A1, effect_allele = A2)
+METAL_all[, c("IMPUTATION_gen_build") := NULL]
+MungeSumstats::format_sumstats(METAL_all, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh37", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/METAL_all.txt")
+
+mrmega <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/mrmega_37.txt.gz")
+head(mrmega)
+mrmega <- mrmega %>% rename(other_allele = A2, effect_allele = A1)
+mrmega[, c("IMPUTATION_gen_build") := NULL]
+MungeSumstats::format_sumstats(mrmega, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh37", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/mrmega.txt")
+rm(mrmega)
+
+METAL_EAS <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/METAL_EAS_37.txt.gz")
+METAL_EAS <- METAL_EAS %>% rename(other_allele = A1, effect_allele = A2)
+METAL_EAS[, c("IMPUTATION_gen_build") := NULL]
+MungeSumstats::format_sumstats(METAL_EAS, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh37", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/METAL_EAS.txt")
+rm(METAL_EAS)
+
+METAL_EUR <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/input/METAL_EUR_37.txt.gz")
+METAL_EUR <- METAL_EUR %>% rename(other_allele = A1, effect_allele = A2)
+METAL_EUR[, c("IMPUTATION_gen_build") := NULL]
+MungeSumstats::format_sumstats(METAL_EUR, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh37", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/METAL_EUR.txt")
+rm(METAL_EUR)
+
+####
+######## get other data for cross-trait comparison
+####
+
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90319001-GCST90320000/GCST90319878/harmonised/GCST90319878.h.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/cirrhosis.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90016001-GCST90017000/GCST90016673/harmonised/34128465-GCST90016673-EFO_0010821-Build37.f.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/MASLD.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90018001-GCST90019000/GCST90018943/harmonised/GCST90018943.h.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/ALT.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90479001-GCST90480000/GCST90479751/harmonised/GCST90479751.h.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/HBV.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90018001-GCST90019000/GCST90018805/harmonised/GCST90018805.h.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/HCV.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST009001-GCST010000/GCST009004/fat-distn.giant.ukbb.meta-analysis.bmi.combined.tbl.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/BMI.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90444001-GCST90445000/GCST90444202/harmonised/GCST90444202.h.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/T2DM.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90011001-GCST90012000/GCST90011807/harmonised/GCST90011807.h.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/gastric_cancer.tsv.gz
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90129001-GCST90130000/GCST90129505/harmonised/GCST90129505.h.tsv.gz -O /rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/colon_cancer.tsv.gz
+
+
+# check and fix the data - munging sumstats
+
+# subset T2DM as very large
+T2DM <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/T2DM.tsv.gz", select=c("beta", "p_value","chromosome","base_pair_location","effect_allele","other_allele","effect_allele_frequency", "rsid"))
+T2DM <- T2DM[effect_allele_frequency >= .01]
+T2DM[, c("effect_allele_frequency") := NULL]
+fwrite(T2DM, "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/T2DM_subset.txt.gz", sep="\t")
+rm(T2DM)
+gc(verbose = TRUE)
+
+# BMI - in 37
+BMI <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/BMI.tsv.gz")
+head(BMI)
+BMI <- BMI[Freq1 >= .01]
+BMI <- BMI %>% rename(rsid = SNP, effect_allele = Allele2, other_allele = Allele1,  p_value ="P-value", beta = "Effect")
+BMI[, c("Freq1", "FreqSE", "MinFreq", "MaxFreq", "StdErr", "Direction") := NULL]
+MungeSumstats::format_sumstats(BMI, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh37", impute_beta = FALSE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/BMI.txt")
+rm(BMI)
+# A1 is ref and A2 is EA
+gc(verbose = TRUE)
+
+# cirrhosis - in 38
+cirrhosis <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/cirrhosis.tsv.gz")
+head(cirrhosis)
+cirrhosis <- cirrhosis %>% rename(BP = base_pair_location, alt = effect_allele, ref = other_allele)
+cirrhosis[, c("standard_error", "effect_allele_frequency", "samplesize", "hm_coordinate_conversion", "hm_code", "variant_id") := NULL]
+MungeSumstats::format_sumstats(cirrhosis, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh37", ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/cirrhosis.txt")
+rm(cirrhosis)
+gc(verbose = TRUE)
+
+# MASLD - in 37
+MASLD <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/MASLD.tsv.gz")
+head(MASLD)
+MASLD <- MASLD %>% rename(rsid = variant_id, BP = base_pair_location)
+MASLD <- MASLD[effect_allele_frequency >= .01]
+MASLD[, c("effect_allele_frequency", "standard_error", "odds_ratio", "ci_lower", "ci_upper") := NULL]
+MungeSumstats::format_sumstats(MASLD, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, ref_genome = "GRCh37", impute_beta = FALSE, N_dropNA = FALSE, drop_na_cols = "OR", es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/MASLD.txt")
+rm(MASLD)
+
+# ALT - in 38 ## contains p=0 (due to p<1e-300) - may need to change this but left as is for now
+ALT <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/ALT.tsv.gz")
+head(ALT)
+rs738409 <- subset(ALT, SNP=="rs738409")
+View(rs738409)
+ALT <- ALT %>% rename(BP = base_pair_location)
+ALT[, c("standard_error", "effect_allele_frequency", "hm_coordinate_conversion", "hm_code", "variant_id") := NULL]
+MungeSumstats::format_sumstats(ALT, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh37", ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/ALT.txt")
+rm(ALT)
+gc(verbose = TRUE)
+
+
+# HBV - in 38
+HBV <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/HBV.tsv.gz")
+head(HBV)
+rs738409 <- subset(HBV, rsid=="rs738409")
+View(rs738409)
+HBV <- HBV %>% rename(BP = base_pair_location)
+HBV[, c("effect_allele_frequency", "hm_coordinate_conversion", "hm_code", "variant_id", "alt", "n", "case_af", "num_cases", "control_af", "num_controls", "r2", "q_pval", "i2", "direction", "standard_error", "ci_lower", "ci_upper") := NULL]
+MungeSumstats::format_sumstats(HBV, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh37", ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, es_is_beta = FALSE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/HBV.txt")
+rm(HBV)
+gc(verbose = TRUE)
+
+# HCV - in 38
+HCV <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/HCV.tsv.gz")
+HCV <- HCV %>% rename(BP = base_pair_location)
+HCV[, c("standard_error", "effect_allele_frequency", "hm_coordinate_conversion", "hm_code", "variant_id") := NULL]
+MungeSumstats::format_sumstats(HCV, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh37", ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/HCV.txt")
+rm(HCV)
+gc(verbose = TRUE)
+
+# T2DM - in 38
+T2DM <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/T2DM_subset.txt.gz")
+head(T2DM)
+MungeSumstats::format_sumstats(T2DM, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh37", ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/T2DM.txt")
+rm(T2DM)
+gc(verbose = TRUE)
+
+
+# gastric_cancer - in 38
+gastric_cancer <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/gastric_cancer.tsv.gz")
+head(gastric_cancer)
+gastric_cancer <- gastric_cancer %>% rename(BP = base_pair_location)
+gastric_cancer <- gastric_cancer[, .(
+  p_value,
+  chromosome,
+  BP,
+  effect_allele,
+  other_allele,
+  odds_ratio,
+  rsid
+)]
+MungeSumstats::format_sumstats(gastric_cancer, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh37", ref_genome = "GRCh38", impute_beta = TRUE, N_dropNA = FALSE, es_is_beta = FALSE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/gastric_cancer.txt")
+rm(gastric_cancer)
+gc(verbose = TRUE)
+
+
+# colon_cancer - in 38
+colon_cancer <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/colon_cancer.tsv.gz")
+head(colon_cancer)
+colon_cancer <- colon_cancer %>% rename(BP = base_pair_location)
+colon_cancer <- colon_cancer[, .(
+  p_value,
+  chromosome,
+  BP,
+  effect_allele,
+  other_allele,
+  beta,
+  rsid
+)]
+head(colon_cancer)
+MungeSumstats::format_sumstats(colon_cancer, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = TRUE, force_new=TRUE, convert_ref_genome = "GRCh37", ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, save_path = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/ldsc/sumstats/sumstats/colon_cancer.txt")
+rm(colon_cancer)
+gc(verbose = TRUE)
+
+# A1 is ref and A2 is EA
+
+###
+### ### munge sumstats
+###
+
+pip install ldsc
+
+# Directories
+SUMSTATS_DIR="/Users/jakemann/Documents/HCC_GWAS/ldsc/sumstats"
+OUT_DIR="/Users/jakemann/Documents/HCC_GWAS/ldsc/munged"
+MERGE_ALLELES="/Users/jakemann/Documents/MonogenLiveR/MonoGen_LDSC/LDSCORE_w_hm3.snplist"
+
+mkdir -p "$OUT_DIR"
+
+# Cirrhosis
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/Cirrhosis.txt" \
+    --N 2441730 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/Cirrhosis"
+
+# MASLD
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/MASLD.txt" \
+    --N 32858 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/MASLD"
+
+# HBV
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/HBV.txt" \
+    --N 636153 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/HBV"
+
+# HCV
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/HCV.txt" \
+    --N 528711 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/HCV"
+
+# BMI
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/BMI.txt" \
+    --N 806834 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/BMI"
+
+# T2DM
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/T2DM.txt" \
+    --N 421743 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/T2DM"
+
+# gastric_cancer
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/gastric_cancer.txt" \
+    --N 411441 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/gastric_cancer"
+
+# colon_cancer
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/colon_cancer.txt" \
+    --N 254791 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/colon_cancer"
+
+# mrmega
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/mrmega.txt" \
+    --N 2441627 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/mrmega"
+
+# METAL_all
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/METAL_all.txt" \
+    --N 2441627 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/METAL_all"
+
+# METAL_EUR
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/METAL_EUR.txt" \
+    --N 2441627 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/METAL_EUR"
+
+# METAL_EAS
+munge_sumstats.py \
+    --sumstats "$SUMSTATS_DIR/METAL_EAS.txt" \
+    --N 2441627 \
+    --a1 effect_allele --a2 other_allele --p P --snp rsid --signed-sumstats beta,0 \
+    --merge-alleles "$MERGE_ALLELES" \
+    --out "$OUT_DIR/METAL_EAS"
+
+
+
+###### 
+###### ###### pairwise comparisons between all files
+###### 
+
+REF_LD_CHR="/Users/jakemann/Documents/MonogenLiveR/MonoGen_LDSC/eur_w_ld_chr/"
+W_LD_CHR="/Users/jakemann/Documents/MonogenLiveR/MonoGen_LDSC/eur_w_ld_chr/"
+
+# Create output folder
+mkdir -p /Users/jakemann/Documents/HCC_GWAS/ldsc/rg
+
+
+# Define paths
+SUMSTATS="/Users/jakemann/Documents/HCC_GWAS/ldsc/munged"
+REF_LD_CHR="/Users/jakemann/Documents/MonogenLiveR/MonoGen_LDSC/eur_w_ld_chr/"
+W_LD_CHR="/Users/jakemann/Documents/MonogenLiveR/MonoGen_LDSC/eur_w_ld_chr/"
+OUTDIR="/Users/jakemann/Documents/HCC_GWAS/ldsc/rg"
+
+mkdir -p "$OUTDIR"
+
+
+TRAITS=(Cirrhosis MASLD HBV HCV BMI T2DM gastric_cancer colon_cancer mrmega METAL_all METAL_EUR METAL_EAS)
+
+for ((i=0; i<${#TRAITS[@]}; i++)); do
+    for ((j=i+1; j<${#TRAITS[@]}; j++)); do
+        TRAIT1=${TRAITS[i]}
+        TRAIT2=${TRAITS[j]}
+        
+        FILE1="$SUMSTATS/${TRAIT1}.sumstats.gz"
+        FILE2="$SUMSTATS/${TRAIT2}.sumstats.gz"
+        
+        if [[ ! -f "$FILE1" ]]; then
+            echo "Warning: $FILE1 not found, skipping"
+            continue
+        fi
+        if [[ ! -f "$FILE2" ]]; then
+            echo "Warning: $FILE2 not found, skipping"
+            continue
+        fi
+        
+        echo "Running LDSC --rg for $TRAIT1 vs $TRAIT2..."
+        ldsc.py --rg "$FILE1,$FILE2" \
+                --ref-ld-chr "$REF_LD_CHR" \
+                --w-ld-chr "$W_LD_CHR" \
+                --out "$OUTDIR/${TRAIT1}_${TRAIT2}"
+    done
+done
+
+
+##### make a heatmap of results
+
+library(tidyverse)
+
+# Folder containing log files
+log_dir <- "/Users/jakemann/Documents/HCC_GWAS/ldsc/rg/"
+
+# Get all .log files
+log_files <- list.files(log_dir, pattern="\\.log$", full.names = TRUE)
+
+# Initialize an empty data frame to store results
+rg_df <- data.frame(p1=character(),
+                    p2=character(),
+                    rg=numeric(),
+                    stringsAsFactors = FALSE)
+
+for(file in log_files){
+  
+  # Read lines after the header "Summary of Genetic Correlation Results"
+  lines <- readLines(file)
+  start <- grep("Summary of Genetic Correlation Results", lines)
+  
+  if(length(start) > 0 && (start+2) <= length(lines)){
+    # The next line after header line contains column names, then the data
+    data_line <- lines[start+2]
+    
+    # Split by whitespace
+    fields <- strsplit(data_line, "\\s+")[[1]]
+    fields <- fields[fields != ""]  # remove empty strings
+    
+    # Extract trait names from p1 and p2 paths
+    p1 <- basename(fields[1]) %>% sub("\\.sumstats\\.gz$", "", .)
+    p2 <- basename(fields[2]) %>% sub("\\.sumstats\\.gz$", "", .)
+    
+    rg <- as.numeric(fields[3])
+    
+    rg_df <- rbind(rg_df, data.frame(p1=p1, p2=p2, rg=rg, stringsAsFactors = FALSE))
+  }
+}
+
+# Check
+head(rg_df)
+# Get unique traits
+traits <- unique(c(rg_df$p1, rg_df$p2))
+
+# Initialize empty matrix
+rg_mat <- matrix(NA, nrow=length(traits), ncol=length(traits),
+                 dimnames = list(traits, traits))
+
+# Fill the matrix
+for(i in 1:nrow(rg_df)){
+  rg_mat[rg_df$p1[i], rg_df$p2[i]] <- rg_df$rg[i]
+  rg_mat[rg_df$p2[i], rg_df$p1[i]] <- rg_df$rg[i]  # symmetric
+}
+
+diag(rg_mat) <- 1  # optional: self-correlation = 1
+library(pheatmap)
+
+rename_vec <- c(
+  "mrmega" = "HCC",
+  "colon_cancer" = "Colonic cancer",
+  "gastric_cancer" = "Upper GI cancer"
+)
+
+# Apply renaming to both rows and columns
+rownames(rg_mat) <- dplyr::recode(rownames(rg_mat), !!!rename_vec)
+colnames(rg_mat) <- dplyr::recode(colnames(rg_mat), !!!rename_vec)
+
+# define color palette
+cols <- colorRampPalette(c("blue", "white", "red"))(100)
+
+# fix scale to -1 → +1
+breaks <- seq(-1, 1, length.out = 101)
+
+pdf("/Users/jakemann/Documents/HCC_GWAS/ldsc/rg/rg_heatmap.pdf", width = 6, height = 5)
+pheatmap(
+  rg_mat,
+  cluster_rows = TRUE,
+  cluster_cols = TRUE,
+  display_numbers = TRUE,
+  number_format = "%.2f",
+  color = cols,
+  breaks = breaks
+)
+dev.off()
+
+
+########
+################### make a summary table of results
+########
+
+
+library(dplyr)
+library(stringr)
+library(readr)
+
+log_dir <- "/Users/jakemann/Documents/HCC_GWAS/ldsc/rg"
+log_files <- list.files(log_dir, pattern = "*.log", full.names = TRUE)
+
+extract_from_log <- function(file) {
+  txt <- readLines(file)
+
+  ## -----------------------------
+  ## 1. Extract RG results
+  ## -----------------------------
+  idx_rg <- grep("Summary of Genetic Correlation Results", txt)
+
+  if (length(idx_rg) == 0) return(NULL)
+
+  # the actual data line is two lines below
+  line_rg <- txt[idx_rg + 2]
+
+  cols <- str_split_fixed(line_rg, "\\s+", 12)
+
+  p1  <- cols[1]
+  p2  <- cols[2]
+  rg  <- as.numeric(cols[3])
+  se  <- as.numeric(cols[4])
+  z   <- as.numeric(cols[5])
+  p   <- as.numeric(cols[6])
+
+  ## -----------------------------
+  ## 2. Extract Heritability section for phenotype 1
+  ## -----------------------------
+  h1_idx <- grep("Heritability of phenotype 1", txt)
+  h2_idx <- grep("Heritability of phenotype 2/2", txt)
+
+  # "Total Observed scale h2: X (Y)"
+  extract_h2 <- function(start_index) {
+    line <- txt[start_index + 2]   # two lines below header
+    m <- str_match(line, "Total Observed scale h2:\\s*([0-9\\.eE-]+) \\(([0-9\\.eE-]+)\\)")
+    if (is.na(m[1,2])) return(c(NA, NA))
+    return(c(as.numeric(m[1,2]), as.numeric(m[1,3])))
+  }
+
+  h2_1_vals <- extract_h2(h1_idx)
+  h2_2_vals <- extract_h2(h2_idx)
+
+  ## -----------------------------
+  ## Clean trait names
+  ## -----------------------------
+  t1 <- basename(p1) |> str_replace(".sumstats.gz", "")
+  t2 <- basename(p2) |> str_replace(".sumstats.gz", "")
+
+  ## -----------------------------
+  ## Return row
+  ## -----------------------------
+  data.frame(
+    trait1 = t1,
+    trait2 = t2,
+    rg = rg,
+    rg_se = se,
+    z = z,
+    p = p,
+    h2_trait1 = h2_1_vals[1],
+    h2_trait1_se = h2_1_vals[2],
+    h2_trait2 = h2_2_vals[1],
+    h2_trait2_se = h2_2_vals[2],
+    file = basename(file),
+    stringsAsFactors = FALSE
+  )
+}
+
+rg_summary <- bind_rows(lapply(log_files, extract_from_log))
+
+rg_summary <- rg_summary %>%
+  mutate(trait1 = recode(trait1,
+                         "mrmega" = "HCC",
+                         "colon_cancer" = "Colonic cancer",
+                         "gastric_cancer" = "Upper GI cancer"))
+
+rg_summary <- rg_summary %>%
+  mutate(trait2 = recode(trait2,
+                         "mrmega" = "HCC",
+                         "colon_cancer" = "Colonic cancer",
+                         "gastric_cancer" = "Upper GI cancer"))
+
+library(data.table)
+fwrite(rg_summary, "ldsc_summary.txt", sep="\t")
+
+
+
+
+

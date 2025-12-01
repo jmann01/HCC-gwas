@@ -1,0 +1,811 @@
+### FUMA prep + manhattan + write sumstats files
+setwd("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/")
+libdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+.libPaths(c("/rds/projects/m/mannjp-mann-lab/Rtempdir", libdir, .libPaths()))
+tempdir <- "/rds/projects/m/mannjp-mann-lab/Rtempdir"
+Sys.setenv(TMPDIR = tempdir)
+options(bitmapType='cairo')
+
+
+library(MungeSumstats)
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(plotly)
+library(ggtext)    
+
+setDTthreads(threads = 32)
+
+
+## MR-MEGA
+mrmega_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/MR_MEGA/mrmega_HCC_16Oct25_pc4_v2.result.gz", select = c("MarkerName", "Chromosome", "Position", "EA", "NEA", "EAF", "Nsample", "Ncohort", "Effects", "beta_0", "se_0", "lnBF", "chisq_association", "ndf_association", "chisq_ancestry_het", "ndf_ancestry_het", "chisq_residual_het", "ndf_residual_het"))
+
+#mrmega_res <- fread("/Users/jakemann/Documents/HCC_GWAS/Sumstats/mrmega_HCC_16Oct25_pc4_v2.result.gz", select = c("MarkerName", "Chromosome", "Position", "EA", "NEA", "EAF", "Nsample", "Ncohort", "Effects", "beta_0", "se_0", "lnBF", "chisq_association", "ndf_association", "chisq_ancestry_het", "ndf_ancestry_het", "chisq_residual_het", "ndf_residual_het"))
+
+
+#Written by Joshua C Randall & Reedik Magi
+for (e in commandArgs(trailingOnly=TRUE))
+{
+  ta = strsplit(e,"=",fixed=TRUE)
+  if(!is.null(ta[[1]][2]))
+  {
+    assign(ta[[1]][1],ta[[1]][2])
+  } else {
+    assign(ta[[1]][1],TRUE)
+  }
+}
+if(!exists("input"))
+{
+  input <- paste("mrmega.result")
+}
+if(!exists("out")) {
+  out <- paste(input,".fixedP",sep="")
+}
+
+mrmega_res <- mrmega_res %>% dplyr::filter(!is.na(chisq_association), !is.na(ndf_association), !is.na(chisq_ancestry_het), !is.na(ndf_ancestry_het), !is.na(chisq_residual_het), !is.na(ndf_residual_het))
+mrmega_res$P.value_association <- pchisq(mrmega_res$chisq_association, mrmega_res$ndf_association, lower.tail=FALSE)
+mrmega_res$P.value_ancestry_het <- pchisq(mrmega_res$chisq_ancestry_het, mrmega_res$ndf_ancestry_het, lower.tail=FALSE)
+mrmega_res$P.value_residual_het <- pchisq(mrmega_res$chisq_residual_het, mrmega_res$ndf_residual_het, lower.tail=FALSE)
+mrmega_res <- mrmega_res %>% dplyr::rename("SNP" = "MarkerName", CHR = Chromosome, BP = Position, P = `P.value_association`, beta = beta_0, se = se_0)
+mrmega_res = subset(mrmega_res, P!="")
+mrmega_res <- mrmega_res %>% arrange(CHR, BP)
+#fwrite(mrmega_res, file = "mrmega_sumstats_v2.txt.gz", sep = "\t")
+#fwrite(mrmega_res, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/mrmega_sumstats_v2.txt.gz", sep = "\t")
+#mrmega_37<-liftover(mrmega_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+#mrmega_37[, c("IMPUTATION_gen_build", "ndf_residual_het", "chisq_association", "ndf_association", "ndf_ancestry_het", "Effects", "Ncohort", "lnBF", "Nsample", "P.value_ancestry_het", "P.value_residual_het", "chisq_ancestry_het", "chisq_residual_het") := NULL]
+#mrmega_37 <- mrmega_37 %>% arrange(CHR, BP)
+#fwrite(mrmega_37, file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/mrmega_FUMA_v2.txt.gz", sep = "\t")
+#rm(mrmega_37)
+mrmega_res$BP <- as.numeric(mrmega_res$BP)
+mrmega_res$CHR <- as.numeric(mrmega_res$CHR)
+# subset to make it less computationally heavy
+
+mrmega <- fread("mrmega_sumstats_v2.txt.gz")
+mrmega_res <- mrmega[P <= 0.1]
+
+# ---- Load libraries ----
+library(dplyr)
+library(data.table)
+library(ggplot2)
+library(ggtext)
+
+# ---- Define thresholds ----
+sig <- 5e-8
+suggest <- 1e-6
+
+# ---- Compute cumulative BP positions ----
+data_cum <- mrmega_res |>
+  group_by(CHR) |>
+  summarise(max_BP = max(BP)) |>
+  mutate(BP_add = lag(cumsum(as.numeric(max_BP)), default = 0)) |>
+  select(CHR, BP_add)
+
+mrmega_res <- mrmega_res |>
+  inner_join(data_cum, by = "CHR") |>
+  mutate(BP_cum = as.numeric(BP) + as.numeric(BP_add))
+
+axis_set <- mrmega_res |>
+  group_by(CHR) |>
+  summarize(center = mean(BP_cum))
+
+# ---- Compute -log10(P) and transformed y ----
+mrmega_res <- mrmega_res |>
+  mutate(logP = -log10(P))
+
+transform_y <- function(y) ifelse(y <= 15, y, 15 + log10(y - 14))
+mrmega_res <- mrmega_res |>
+  mutate(y_trans = transform_y(logP))
+
+ylim <- max(mrmega_res$y_trans, na.rm = TRUE) + 1
+
+# =======================================================================
+# ⚡️ FAST ANNOTATION STEP: ±5 kb loci classification using data.table
+# =======================================================================
+
+setDT(mrmega_res)
+
+# ---- Define significant and suggestive regions ----
+sig_regions <- mrmega_res[P < sig, .(CHR, start = BP - 35000, end = BP + 35000, category = "Significant")]
+suggest_regions <- mrmega_res[P >= sig & P < suggest, .(CHR, start = BP - 35000, end = BP + 35000, category = "Suggestive")]
+
+regions <- rbind(sig_regions, suggest_regions)
+
+# ---- Prepare SNP table for overlap ----
+mrmega_res_dt <- mrmega_res[, .(CHR, BP)]
+mrmega_res_dt[, `:=`(start = BP, end = BP)]
+
+# ---- Set keys for overlap ----
+setkey(mrmega_res_dt, CHR, start, end)
+setkey(regions, CHR, start, end)
+
+# ---- Perform fast overlap ----
+mrmega_res_annot <- foverlaps(mrmega_res_dt, regions, by.x = c("CHR", "start", "end"),
+                              type = "any", nomatch = 0L)
+
+# ---- Handle multiple overlaps: keep strongest (Significant > Suggestive) ----
+mrmega_res_annot[, category := ifelse(any(category == "Significant"),
+                                      "Significant", "Suggestive"),
+                 by = .(CHR, BP)]
+
+# ---- Get unique annotations ----
+mrmega_res_annot_unique <- unique(mrmega_res_annot[, .(CHR, BP, category)])
+
+# ---- Merge annotations back ----
+mrmega_res <- merge(mrmega_res, mrmega_res_annot_unique,
+                    by = c("CHR", "BP"), all.x = TRUE)
+mrmega_res[is.na(category), category := "Other"]
+
+# =======================================================================
+# 🎨 Manhattan Plot
+# =======================================================================
+
+manhattan_plot <- ggplot(mrmega_res, aes(x = BP_cum, y = y_trans)) +
+  # Threshold lines
+  geom_hline(yintercept = transform_y(-log10(sig)), color = "red2", linetype = "dashed") +
+  geom_hline(yintercept = transform_y(-log10(suggest)), color = "grey40", linetype = "dashed") +
+  
+  # Background by chromosome
+  geom_point(aes(color = as.factor(CHR)), alpha = 0.6, size = 1) +
+  
+  # Overlay significant/suggestive loci
+  geom_point(data = filter(mrmega_res, category == "Suggestive"),
+             color = "orange", size = 1.3, alpha = 0.9) +
+  geom_point(data = filter(mrmega_res, category == "Significant"),
+             color = "red", size = 1.5, alpha = 0.9) +
+  
+  # X/Y axes
+  scale_x_continuous(
+    expand = c(0, 1),
+    labels = axis_set$CHR,
+    breaks = axis_set$center
+  ) +
+  scale_y_continuous(
+    expand = c(0, 0),
+    limits = c(0, ylim),
+    breaks = c(0, 5, 10, 15, transform_y(20), transform_y(50), transform_y(100)),
+    labels = c("0", "5", "10", "15", "20", "50", "100")
+  ) +
+  
+  # Alternating chromosome colors
+  scale_color_manual(values = rep(c("#7DA0CA", "#4361A0"),
+                                  length.out = length(unique(mrmega_res$CHR)))) +
+  
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5)
+  )
+
+
+
+
+# ---- Save ----
+ggsave("manhattan_mrmega.png", manhattan_plot,
+       bg = "white", width = 12, height = 5, units = "in")
+
+
+
+
+## METAL - all ancestries with GC
+# Function to calculate beta and SE from a table
+add_beta_se <- function(df, z_col = "Z", n_col = "N", maf_col = "MAF") {
+  df$SE <- 1 / sqrt(2 * df[[n_col]] * df[[maf_col]] * (1 - df[[maf_col]]))
+  df$beta <- df[[z_col]] * df$SE
+  return(df)
+}
+
+
+
+
+METAL_all_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/METAL/METAL_output/METAL_all_filt_v2.txt.gz", select = c("MarkerName", "Allele1", "Allele2", "P-value", "Zscore", "Weight", "Freq1", "Direction"))
+METAL_all_res <- METAL_all_res %>% dplyr::rename("SNP" = "MarkerName", "P" = "P-value", ref = Allele2, alt = Allele1, Z = Zscore, MAF = Freq1, N = Weight)
+METAL_all_res <- add_beta_se(METAL_all_res)
+METAL_all_res[, c("Z") := NULL]
+# munge to annotate with CHR and BP
+MungeSumstats::format_sumstats(METAL_all_res, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = FALSE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, sort_coordinates = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_all_sumstats_v2.txt.gz")
+rm(METAL_all_res)
+gc(verbose = TRUE)
+METAL_all_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_all_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_all_37<-liftover(METAL_all_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+METAL_all_37 <- METAL_all_37 %>% arrange(CHR, BP)
+fwrite(METAL_all_37[, .(CHR, BP, SNP, A1, A2, P)], file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_all_FUMA_v2.txt.gz", sep = "\t")
+rm(METAL_all_37)
+gc(verbose = TRUE)
+METAL_all_res <- METAL_all_res %>% arrange(CHR, BP)
+
+
+METAL_all <- fread("METAL_all_sumstats_v2.txt.gz")
+METAL_all_res <- METAL_all[P <= 0.1]
+# ---- Load libraries ----
+library(dplyr)
+library(data.table)
+library(ggplot2)
+library(ggtext)
+
+# ---- Define thresholds ----
+sig <- 5e-8
+suggest <- 1e-6
+
+# ---- Compute cumulative BP positions ----
+data_cum <- METAL_all_res |>
+  group_by(CHR) |>
+  summarise(max_BP = max(BP)) |>
+  mutate(BP_add = lag(cumsum(as.numeric(max_BP)), default = 0)) |>
+  select(CHR, BP_add)
+
+METAL_all_res <- METAL_all_res |>
+  inner_join(data_cum, by = "CHR") |>
+  mutate(BP_cum = as.numeric(BP) + as.numeric(BP_add))
+
+axis_set <- METAL_all_res |>
+  group_by(CHR) |>
+  summarize(center = mean(BP_cum))
+
+# ---- Compute -log10(P) and transformed y ----
+METAL_all_res <- METAL_all_res |>
+  mutate(logP = -log10(P))
+
+transform_y <- function(y) ifelse(y <= 15, y, 15 + log10(y - 14))
+METAL_all_res <- METAL_all_res |>
+  mutate(y_trans = transform_y(logP))
+
+ylim <- max(METAL_all_res$y_trans, na.rm = TRUE) + 1
+
+# =======================================================================
+# ⚡️ FAST ANNOTATION STEP: ±5 kb loci classification using data.table
+# =======================================================================
+
+setDT(METAL_all_res)
+
+# ---- Define significant and suggestive regions ----
+sig_regions <- METAL_all_res[P < sig, .(CHR, start = BP - 35000, end = BP + 35000, category = "Significant")]
+suggest_regions <- METAL_all_res[P >= sig & P < suggest, .(CHR, start = BP - 35000, end = BP + 35000, category = "Suggestive")]
+
+regions <- rbind(sig_regions, suggest_regions)
+
+# ---- Prepare SNP table for overlap ----
+METAL_all_res_dt <- METAL_all_res[, .(CHR, BP)]
+METAL_all_res_dt[, `:=`(start = BP, end = BP)]
+
+# ---- Set keys for overlap ----
+setkey(METAL_all_res_dt, CHR, start, end)
+setkey(regions, CHR, start, end)
+
+# ---- Perform fast overlap ----
+METAL_all_res_annot <- foverlaps(METAL_all_res_dt, regions, by.x = c("CHR", "start", "end"),
+                              type = "any", nomatch = 0L)
+
+# ---- Handle multiple overlaps: keep strongest (Significant > Suggestive) ----
+METAL_all_res_annot[, category := ifelse(any(category == "Significant"),
+                                      "Significant", "Suggestive"),
+                 by = .(CHR, BP)]
+
+# ---- Get unique annotations ----
+METAL_all_res_annot_unique <- unique(METAL_all_res_annot[, .(CHR, BP, category)])
+
+# ---- Merge annotations back ----
+METAL_all_res <- merge(METAL_all_res, METAL_all_res_annot_unique,
+                    by = c("CHR", "BP"), all.x = TRUE)
+METAL_all_res[is.na(category), category := "Other"]
+
+# =======================================================================
+# 🎨 Manhattan Plot
+# =======================================================================
+
+manhattan_plot <- ggplot(METAL_all_res, aes(x = BP_cum, y = y_trans)) +
+  # Threshold lines
+  geom_hline(yintercept = transform_y(-log10(sig)), color = "red2", linetype = "dashed") +
+  geom_hline(yintercept = transform_y(-log10(suggest)), color = "grey40", linetype = "dashed") +
+  
+  # Background by chromosome
+  geom_point(aes(color = as.factor(CHR)), alpha = 0.6, size = 1) +
+  
+  # Overlay significant/suggestive loci
+  geom_point(data = filter(METAL_all_res, category == "Suggestive"),
+             color = "orange", size = 1.3, alpha = 0.9) +
+  geom_point(data = filter(METAL_all_res, category == "Significant"),
+             color = "red", size = 1.5, alpha = 0.9) +
+  
+  # X/Y axes
+  scale_x_continuous(
+    expand = c(0, 1),
+    labels = axis_set$CHR,
+    breaks = axis_set$center
+  ) +
+  scale_y_continuous(
+    expand = c(0, 0),
+    limits = c(0, ylim),
+    breaks = c(0, 5, 10, 15, transform_y(20), transform_y(50), transform_y(100)),
+    labels = c("0", "5", "10", "15", "20", "50", "100")
+  ) +
+  
+  # Alternating chromosome colors
+  scale_color_manual(values = rep(c("#7DA0CA", "#4361A0"),
+                                  length.out = length(unique(METAL_all_res$CHR)))) +
+  
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5)
+  )
+
+# ---- Save ----
+ggsave("manhattan_METAL_all.png", manhattan_plot,
+       bg = "white", width = 12, height = 5, units = "in")
+
+#### make a miami plot from the two datasets
+
+
+# Add a direction flag for upper vs lower plot
+mrmega_res <- mrmega_res %>% mutate(direction = "top")
+METAL_all_res <- METAL_all_res %>% mutate(direction = "bottom",
+                                      y_trans = -y_trans)  # invert for Miami
+
+# Combine both
+miami_data <- bind_rows(mrmega_res, METAL_all_res)
+
+# Define chromosome color scheme (a bit softer and alternating)
+chrom_colors <- rep(c("#88A0DC", "#4E5C94"), length.out = length(unique(miami_data$CHR)))
+
+# Build Miami plot
+miami_plot <- ggplot(miami_data, aes(x = BP_cum, y = y_trans)) +
+  # Threshold lines
+  geom_hline(yintercept = c(transform_y(-log10(sig)), -transform_y(-log10(sig))),
+             color = "red2", linetype = "dashed") +
+  geom_hline(yintercept = c(transform_y(-log10(suggest)), -transform_y(-log10(suggest))),
+             color = "grey40", linetype = "dashed") +
+
+  # Background points by chromosome
+  geom_point(aes(color = as.factor(CHR)), alpha = 0.5, size = 0.8) +
+
+  # Highlight significant / suggestive points (top & bottom)
+  geom_point(data = filter(miami_data, category == "Suggestive"),
+             color = "orange", size = 1.1, alpha = 0.9) +
+  geom_point(data = filter(miami_data, category == "Significant"),
+             color = "red", size = 1.2, alpha = 0.9) +
+
+  # X-axis by chromosome
+  scale_x_continuous(
+    expand = c(0, 1),
+    labels = axis_set$CHR,
+    breaks = axis_set$center
+  ) +
+
+  # Symmetrical Y-axis
+  scale_y_continuous(
+    expand = c(0, 0),
+limits = c(-ylim, ylim),
+  breaks = c(-transform_y(100), -transform_y(50), -transform_y(20),
+             -15, -10, -5, 0, 5, 10, 15,
+             transform_y(20), transform_y(50), transform_y(100)),
+    labels = c("100", "50", "20", "15", "10", "5", "0", "5", "10", "15", "20", "50", "100")
+  ) +
+
+  # Colors
+  scale_color_manual(values = chrom_colors) +
+
+  labs(x = NULL, y = expression(-log[10](italic(p)))) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5),
+    axis.title.y = element_text(size = 12),
+    plot.margin = margin(5, 10, 5, 10)
+  )
+
+ggsave("miami_all.pdf", miami_plot,
+       bg = "white", width = 12, height = 8, units = "in")
+
+
+
+
+
+
+
+
+
+rm(METAL_all_res)
+
+
+
+## METAL - EUR with GC
+METAL_EUR_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/METAL/METAL_output/METAL_EUR_filt_v2.txt.gz", select = c("MarkerName", "Allele1", "Allele2", "P-value", "Zscore", "Weight", "Freq1", "Direction"))
+METAL_EUR_res <- METAL_EUR_res %>% dplyr::rename("SNP" = "MarkerName", "P" = "P-value", ref = Allele2, alt = Allele1, Z = Zscore, MAF = Freq1, N = Weight)
+METAL_EUR_res <- add_beta_se(METAL_EUR_res)
+METAL_EUR_res[, c("Z") := NULL]
+# munge to annotate with CHR and BP
+MungeSumstats::format_sumstats(METAL_EUR_res, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = FALSE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, sort_coordinates = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EUR_sumstats_v2.txt.gz")
+rm(METAL_EUR_res)
+gc(verbose = TRUE)
+METAL_EUR_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EUR_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_EUR_37<-liftover(METAL_EUR_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+METAL_EUR_37 <- METAL_EUR_37 %>% arrange(CHR, BP)
+fwrite(METAL_EUR_37[, .(CHR, BP, SNP, A1, A2, P)], file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EUR_FUMA_v2.txt.gz", sep = "\t")
+rm(METAL_EUR_37)
+gc(verbose = TRUE)
+
+METAL_EUR <- fread("METAL_EUR_sumstats_v2.txt.gz")
+METAL_EUR_res <- METAL_EUR[P <= 0.1]
+rm(METAL_EUR)
+# ---- Load libraries ----
+library(dplyr)
+library(data.table)
+library(ggplot2)
+library(ggtext)
+
+# ---- Define thresholds ----
+sig <- 5e-8
+suggest <- 1e-6
+
+# ---- Compute cumulative BP positions ----
+data_cum <- METAL_EUR_res |>
+  group_by(CHR) |>
+  summarise(max_BP = max(BP)) |>
+  mutate(BP_add = lag(cumsum(as.numeric(max_BP)), default = 0)) |>
+  select(CHR, BP_add)
+
+METAL_EUR_res <- METAL_EUR_res |>
+  inner_join(data_cum, by = "CHR") |>
+  mutate(BP_cum = as.numeric(BP) + as.numeric(BP_add))
+
+axis_set <- METAL_EUR_res |>
+  group_by(CHR) |>
+  summarize(center = mean(BP_cum))
+
+# ---- Compute -log10(P) and transformed y ----
+METAL_EUR_res <- METAL_EUR_res |>
+  mutate(logP = -log10(P))
+
+transform_y <- function(y) ifelse(y <= 15, y, 15 + log10(y - 14))
+METAL_EUR_res <- METAL_EUR_res |>
+  mutate(y_trans = transform_y(logP))
+
+ylim <- max(METAL_EUR_res$y_trans, na.rm = TRUE) + 1
+
+# =======================================================================
+# ⚡️ FAST ANNOTATION STEP: ±5 kb loci classification using data.table
+# =======================================================================
+
+setDT(METAL_EUR_res)
+
+# ---- Define significant and suggestive regions ----
+sig_regions <- METAL_EUR_res[P < sig, .(CHR, start = BP - 35000, end = BP + 35000, category = "Significant")]
+suggest_regions <- METAL_EUR_res[P >= sig & P < suggest, .(CHR, start = BP - 35000, end = BP + 35000, category = "Suggestive")]
+
+regions <- rbind(sig_regions, suggest_regions)
+
+# ---- Prepare SNP table for overlap ----
+METAL_EUR_res_dt <- METAL_EUR_res[, .(CHR, BP)]
+METAL_EUR_res_dt[, `:=`(start = BP, end = BP)]
+
+# ---- Set keys for overlap ----
+setkey(METAL_EUR_res_dt, CHR, start, end)
+setkey(regions, CHR, start, end)
+
+# ---- Perform fast overlap ----
+METAL_EUR_res_annot <- foverlaps(METAL_EUR_res_dt, regions, by.x = c("CHR", "start", "end"),
+                              type = "any", nomatch = 0L)
+
+# ---- Handle multiple overlaps: keep strongest (Significant > Suggestive) ----
+METAL_EUR_res_annot[, category := ifelse(any(category == "Significant"),
+                                      "Significant", "Suggestive"),
+                 by = .(CHR, BP)]
+
+# ---- Get unique annotations ----
+METAL_EUR_res_annot_unique <- unique(METAL_EUR_res_annot[, .(CHR, BP, category)])
+
+# ---- Merge annotations back ----
+METAL_EUR_res <- merge(METAL_EUR_res, METAL_EUR_res_annot_unique,
+                    by = c("CHR", "BP"), all.x = TRUE)
+METAL_EUR_res[is.na(category), category := "Other"]
+
+# =======================================================================
+# 🎨 Manhattan Plot
+# =======================================================================
+
+manhattan_plot <- ggplot(METAL_EUR_res, aes(x = BP_cum, y = y_trans)) +
+  # Threshold lines
+  geom_hline(yintercept = transform_y(-log10(sig)), color = "red2", linetype = "dashed") +
+  geom_hline(yintercept = transform_y(-log10(suggest)), color = "grey40", linetype = "dashed") +
+  
+  # Background by chromosome
+  geom_point(aes(color = as.factor(CHR)), alpha = 0.6, size = 1) +
+  
+  # Overlay significant/suggestive loci
+  geom_point(data = filter(METAL_EUR_res, category == "Suggestive"),
+             color = "orange", size = 1.3, alpha = 0.9) +
+  geom_point(data = filter(METAL_EUR_res, category == "Significant"),
+             color = "red", size = 1.5, alpha = 0.9) +
+  
+  # X/Y axes
+  scale_x_continuous(
+    expand = c(0, 1),
+    labels = axis_set$CHR,
+    breaks = axis_set$center
+  ) +
+  scale_y_continuous(
+    expand = c(0, 0),
+    limits = c(0, ylim),
+    breaks = c(0, 5, 10, 15, transform_y(20), transform_y(50), transform_y(100)),
+    labels = c("0", "5", "10", "15", "20", "50", "100")
+  ) +
+  
+  # Alternating chromosome colors
+  scale_color_manual(values = rep(c("#7DA0CA", "#4361A0"),
+                                  length.out = length(unique(METAL_EUR_res$CHR)))) +
+  
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5)
+  )
+
+# ---- Save ----
+ggsave("manhattan_METAL_EUR.png", manhattan_plot,
+       bg = "white", width = 12, height = 5, units = "in")
+
+
+
+
+rm(METAL_EUR_res)
+
+## METAL - EAS ancestries with GC
+METAL_EAS_res <- fread("/rds/projects/m/mannjp-mann-lab/HCC_GWAS/METAL/METAL_output/METAL_EAS_filt_v2.txt.gz", select = c("MarkerName", "Allele1", "Allele2", "P-value", "Zscore", "Weight", "Freq1", "Direction"))
+METAL_EAS_res <- METAL_EAS_res %>% dplyr::rename("SNP" = "MarkerName", "P" = "P-value", ref = Allele2, alt = Allele1, Z = Zscore, MAF = Freq1, N = Weight)
+METAL_EAS_res <- add_beta_se(METAL_EAS_res)
+METAL_EAS_res[, c("Z") := NULL]
+# munge to annotate with CHR and BP
+MungeSumstats::format_sumstats(METAL_EAS_res, nThread = 32, bi_allelic_filter=FALSE, flip_frq_as_biallelic=TRUE, drop_indels = FALSE, force_new=TRUE, ref_genome = "GRCh38", impute_beta = FALSE, N_dropNA = FALSE, es_is_beta = TRUE, impute_se = FALSE, sort_coordinates = TRUE, save_path = "~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EAS_sumstats_v2.txt.gz")
+rm(METAL_EAS_res)
+gc(verbose = TRUE)
+METAL_EAS_res <- fread("~/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EAS_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "P", "BETA"))
+METAL_EAS_37<-liftover(METAL_EAS_res, convert_ref_genome = "hg19", ref_genome = "hg38")
+METAL_EAS_37 <- METAL_EAS_37 %>% arrange(CHR, BP)
+fwrite(METAL_EAS_37[, .(CHR, BP, SNP, A1, A2, P)], file = "/rds/projects/m/mannjp-mann-lab/HCC_GWAS/HCC_post/METAL_EAS_FUMA_v2.txt.gz", sep = "\t")
+rm(METAL_EAS_37)
+gc(verbose = TRUE)
+
+METAL_EAS <- fread("METAL_EAS_sumstats_v2.txt.gz")
+METAL_EAS_res <- METAL_EAS[P <= 0.1]
+rm(METAL_EAS)
+# ---- Load libraries ----
+library(dplyr)
+library(data.table)
+library(ggplot2)
+library(ggtext)
+
+# ---- Define thresholds ----
+sig <- 5e-8
+suggest <- 1e-6
+
+# ---- Compute cumulative BP positions ----
+data_cum <- METAL_EAS_res |>
+  group_by(CHR) |>
+  summarise(max_BP = max(BP)) |>
+  mutate(BP_add = lag(cumsum(as.numeric(max_BP)), default = 0)) |>
+  select(CHR, BP_add)
+
+METAL_EAS_res <- METAL_EAS_res |>
+  inner_join(data_cum, by = "CHR") |>
+  mutate(BP_cum = as.numeric(BP) + as.numeric(BP_add))
+
+axis_set <- METAL_EAS_res |>
+  group_by(CHR) |>
+  summarize(center = mean(BP_cum))
+
+# ---- Compute -log10(P) and transformed y ----
+METAL_EAS_res <- METAL_EAS_res |>
+  mutate(logP = -log10(P))
+
+transform_y <- function(y) ifelse(y <= 15, y, 15 + log10(y - 14))
+METAL_EAS_res <- METAL_EAS_res |>
+  mutate(y_trans = transform_y(logP))
+
+ylim <- max(METAL_EAS_res$y_trans, na.rm = TRUE) + 1
+
+# =======================================================================
+# ⚡️ FAST ANNOTATION STEP: ±5 kb loci classification using data.table
+# =======================================================================
+
+setDT(METAL_EAS_res)
+
+# ---- Define significant and suggestive regions ----
+sig_regions <- METAL_EAS_res[P < sig, .(CHR, start = BP - 35000, end = BP + 35000, category = "Significant")]
+suggest_regions <- METAL_EAS_res[P >= sig & P < suggest, .(CHR, start = BP - 35000, end = BP + 35000, category = "Suggestive")]
+
+regions <- rbind(sig_regions, suggest_regions)
+
+# ---- Prepare SNP table for overlap ----
+METAL_EAS_res_dt <- METAL_EAS_res[, .(CHR, BP)]
+METAL_EAS_res_dt[, `:=`(start = BP, end = BP)]
+
+# ---- Set keys for overlap ----
+setkey(METAL_EAS_res_dt, CHR, start, end)
+setkey(regions, CHR, start, end)
+
+# ---- Perform fast overlap ----
+METAL_EAS_res_annot <- foverlaps(METAL_EAS_res_dt, regions, by.x = c("CHR", "start", "end"),
+                              type = "any", nomatch = 0L)
+
+# ---- Handle multiple overlaps: keep strongest (Significant > Suggestive) ----
+METAL_EAS_res_annot[, category := ifelse(any(category == "Significant"),
+                                      "Significant", "Suggestive"),
+                 by = .(CHR, BP)]
+
+# ---- Get unique annotations ----
+METAL_EAS_res_annot_unique <- unique(METAL_EAS_res_annot[, .(CHR, BP, category)])
+
+# ---- Merge annotations back ----
+METAL_EAS_res <- merge(METAL_EAS_res, METAL_EAS_res_annot_unique,
+                    by = c("CHR", "BP"), all.x = TRUE)
+METAL_EAS_res[is.na(category), category := "Other"]
+
+# =======================================================================
+# 🎨 Manhattan Plot
+# =======================================================================
+
+manhattan_plot <- ggplot(METAL_EAS_res, aes(x = BP_cum, y = y_trans)) +
+  # Threshold lines
+  geom_hline(yintercept = transform_y(-log10(sig)), color = "red2", linetype = "dashed") +
+  geom_hline(yintercept = transform_y(-log10(suggest)), color = "grey40", linetype = "dashed") +
+  
+  # Background by chromosome
+  geom_point(aes(color = as.factor(CHR)), alpha = 0.6, size = 1) +
+  
+  # Overlay significant/suggestive loci
+  geom_point(data = filter(METAL_EAS_res, category == "Suggestive"),
+             color = "orange", size = 1.3, alpha = 0.9) +
+  geom_point(data = filter(METAL_EAS_res, category == "Significant"),
+             color = "red", size = 1.5, alpha = 0.9) +
+  
+  # X/Y axes
+  scale_x_continuous(
+    expand = c(0, 1),
+    labels = axis_set$CHR,
+    breaks = axis_set$center
+  ) +
+  scale_y_continuous(
+    expand = c(0, 0),
+    limits = c(0, ylim),
+    breaks = c(0, 5, 10, 15, transform_y(20), transform_y(50), transform_y(100)),
+    labels = c("0", "5", "10", "15", "20", "50", "100")
+  ) +
+  
+  # Alternating chromosome colors
+  scale_color_manual(values = rep(c("#7DA0CA", "#4361A0"),
+                                  length.out = length(unique(METAL_EAS_res$CHR)))) +
+  
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5)
+  )
+
+# ---- Save ----
+ggsave("manhattan_METAL_EAS.png", manhattan_plot,
+       bg = "white", width = 12, height = 5, units = "in")
+
+
+#### make a miami plot split by ancestry
+
+
+# Add a direction flag for upper vs lower plot
+METAL_EUR_res<- METAL_EUR_res %>% mutate(direction = "top")
+METAL_EAS_res <- METAL_EAS_res %>% mutate(direction = "bottom",
+                                      y_trans = -y_trans)  # invert for Miami
+
+# Combine both
+miami_data <- bind_rows(METAL_EUR_res, METAL_EAS_res)
+
+# Define chromosome color scheme (a bit softer and alternating)
+chrom_colors <- rep(c("#88A0DC", "#4E5C94"), length.out = length(unique(miami_data$CHR)))
+
+# Build Miami plot
+miami_plot <- ggplot(miami_data, aes(x = BP_cum, y = y_trans)) +
+  # Threshold lines
+  geom_hline(yintercept = c(transform_y(-log10(sig)), -transform_y(-log10(sig))),
+             color = "red2", linetype = "dashed") +
+  geom_hline(yintercept = c(transform_y(-log10(suggest)), -transform_y(-log10(suggest))),
+             color = "grey40", linetype = "dashed") +
+
+  # Background points by chromosome
+  geom_point(aes(color = as.factor(CHR)), alpha = 0.5, size = 0.8) +
+
+  # Highlight significant / suggestive points (top & bottom)
+  geom_point(data = filter(miami_data, category == "Suggestive"),
+             color = "orange", size = 1.1, alpha = 0.9) +
+  geom_point(data = filter(miami_data, category == "Significant"),
+             color = "red", size = 1.2, alpha = 0.9) +
+
+  # X-axis by chromosome
+  scale_x_continuous(
+    expand = c(0, 1),
+    labels = axis_set$CHR,
+    breaks = axis_set$center
+  ) +
+
+  # Symmetrical Y-axis
+  scale_y_continuous(
+    expand = c(0, 0),
+limits = c(-ylim, ylim),
+  breaks = c(-transform_y(100), -transform_y(50), -transform_y(20),
+             -15, -10, -5, 0, 5, 10, 15,
+             transform_y(20), transform_y(50), transform_y(100)),
+    labels = c("100", "50", "20", "15", "10", "5", "0", "5", "10", "15", "20", "50", "100")
+  ) +
+
+  # Colors
+  scale_color_manual(values = chrom_colors) +
+
+  labs(x = NULL, y = expression(-log[10](italic(p)))) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5),
+    axis.title.y = element_text(size = 12),
+    plot.margin = margin(5, 10, 5, 10)
+  )
+
+ggsave("miami_EUR_EAS.pdf", miami_plot,
+       bg = "white", width = 12, height = 8, units = "in")
+
+rm(METAL_EAS_res)
+
+
+### get all ready for locus zoom
+mrmega <- fread("/Users/jakemann/HCC_GWAS/sumstats/mrmega_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "EA", "NEA", "beta", "se", "P", "EAF"))
+mrmega <- mrmega[P <= 0.6]
+mrmega <- mrmega %>% arrange(CHR, BP)
+fwrite(mrmega, "/Users/jakemann/HCC_GWAS/sumstats/mrmega_lz.txt.gz", sep="\t")
+rm(mrmega)
+
+METAL_EAS <- fread("/Users/jakemann/HCC_GWAS/sumstats/METAL_EAS_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_EAS <- METAL_EAS[P <= 0.6]
+METAL_EAS <- METAL_EAS %>% arrange(CHR, BP)
+fwrite(METAL_EAS, "/Users/jakemann/HCC_GWAS/sumstats/METAL_EAS_lz.txt.gz", sep="\t")
+rm(METAL_EAS)
+
+METAL_EUR <- fread("/Users/jakemann/HCC_GWAS/sumstats/METAL_EUR_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_EUR <- METAL_EUR[P <= 0.6]
+METAL_EUR <- METAL_EUR %>% arrange(CHR, BP)
+fwrite(METAL_EUR, "/Users/jakemann/HCC_GWAS/sumstats/METAL_EUR_lz.txt.gz", sep="\t")
+rm(METAL_EUR)
+
+METAL_all <- fread("/Users/jakemann/HCC_GWAS/sumstats/METAL_all_sumstats_v2.txt.gz", select = c("SNP", "CHR", "BP", "A1", "A2", "BETA", "SE", "P", "FRQ"))
+METAL_all <- METAL_all[P <= 0.5]
+METAL_all <- METAL_all %>% arrange(CHR, BP)
+fwrite(METAL_all, "/Users/jakemann/HCC_GWAS/sumstats/METAL_all_lz.txt.gz", sep="\t")
+rm(METAL_all)
+
+
+

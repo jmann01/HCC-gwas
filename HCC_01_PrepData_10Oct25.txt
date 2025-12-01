@@ -1,0 +1,122 @@
+## multi-ethnicity HCC gwas meta-analysis
+
+
+################ ---------
+## download the data
+## Biobank Japan
+https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90018001-GCST90019000/GCST90018638/harmonised/34594039-GCST90018638-EFO_1001513-Build37.f.tsv.gz
+
+##China biobank
+wget https://pheweb.ckbiobank.org./download/c22
+
+## Trepo study
+wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90092001-GCST90093000/GCST90092003/harmonised/34902334-GCST90092003-EFO_0000182.h.tsv.gz
+
+## Finngen
+wget https://storage.googleapis.com/finngen-public-data-r9/summary_stats/finngen_R9_C3_HEPATOCELLU_CARC_EXALLC.gz
+
+## UKBB, intermountain,  & decode from their website direct download - https://www.decode.com/summarydata/
+
+## Korean BB data from https://koges.leelabsg.org/pheno/KoGES_HCCCA
+wget https://koges.leelabsg.org/download/KoGES_HCCCA
+
+## PLCO data from https://exploregwas.cancer.gov/plco-atlas/#/downloads
+
+## BCM data given by direct collaboration
+
+## MVP data
+EUR: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90475001-GCST90476000/GCST90475569/harmonised/GCST90475569.h.tsv.gz
+
+ https://ftp.ncbi.nlm.nih.gov/dbgap/studies/phs002453/analyses/GIA/
+tar -xf /Users/jakemann/phs002453.MVP_R4.1000G_AGR.GIA.PheCodes_Neoplasms_batch1.analysis-PI.MULTI.tar MVP_R4.1000G_AGR.GIA.PheCodes_Neoplasms_batch1/MVP_R4.1000G_AGR.Phe_155_1.AFR.GIA.dbGaP.txt.gz
+
+## TPMI data from https://pheweb.ibms.sinica.edu.tw/pheno/155.1
+
+## AllOfUs direct from website
+## stitch together the sumstats by chromosome
+setwd("~/PLINK/AllOfUs_HCC")
+input_dir <- "."
+library(data.table)
+txt_files <- list.files(input_dir, pattern = "\\.txt$", full.names = TRUE)
+# Read, process, and combine all files
+all_data <- lapply(txt_files, function(file) {
+  dt <- fread(file)
+  # Compute p_value if z_stat column exists
+  if ("z_stat" %in% names(dt)) {
+    dt[, p_value := 2 * pnorm(-abs(z_stat))]
+  } else {
+    warning(paste("Skipping p_value calculation: no 'z_stat' column in", basename(file)))
+  }
+  return(dt)
+})
+AOU <- rbindlist(all_data, use.names = TRUE, fill = TRUE)
+AOU <- AOU %>% dplyr::rename(SE = standard_error, Alt = A2, Ref = A1)
+AOU[, AF := gsub("\\[|\\]|\\s", "", AF)]          # remove brackets and spaces
+AOU[, AF := sapply(strsplit(AF, ","), function(x) tail(x, 1))]  # take the rightmost value if two
+AOU[, AF := as.numeric(AF)]   
+AOU <- AOU %>% dplyr::rename(FRQ = AF)
+AOU[, c("CHR", "BP") := tstrsplit(gsub("^chr", "", locus), ":", fixed = TRUE)]
+AOU[, CHR := as.integer(CHR)]
+AOU[, BP := as.integer(BP)]
+AOU = subset(AOU, select = c(CHR, BP, Ref, Alt, beta, SE, p_value, FRQ))
+fwrite(AOU, "AOU.txt.gz")
+
+## GEL (100k genomes) direct from website
+
+################ ---------
+## pre-processing
+
+## tidy file names
+mv HCC_UKBB_sumstat.txt UKBB.txt
+mv finngen_R9_C3_HEPATOCELLU_CARC_EXALLC.gz finngen.gz
+mv 34902334-GCST90092003-EFO_0000182.h.tsv.gz trepo.tsv.gz
+mv phenocode-hepatocellular_carcinoma.tsv.gz BBJ.tsv.gz
+mv full_variant_qc_metrics.txt.bgz UKBB_variants.txt.gz
+mv 34902334-GCST90092003-EFO_0000182.h.tsv.gz trepo_v2.tsv.gz
+mv HCC_deCODE_sumstat.txt decode.txt
+mv HCC_INTERMOUNTAIN_sumstat.txt intermountain.txt
+mv j_liver_xintra_cancer.tsv.gz plco.tsv.gz
+mv phenocode-KoGES_HCCCA.tsv.gz koges.tsv.gz
+mv full_variant_qc_metrics.txt.bgz UKBB_variants.txt.gz
+mv overall.hcc.txt.gz bcm.txt.gz
+mv 155.1.tsv TPMI.tsv
+mv MVP_R4.1000G_AGR.Phe_155_1.META.GIA.dbGaP.txt.gz MVP_meta.txt.gz
+mv MVP_R4.1000G_AGR.Phe_155_1.EUR.GIA.dbGaP.txt.gz MVP_EUR.txt.gz
+mv GCST90475569.h.tsv.gz MVP_EUR_v2.txt.gz
+mv MVP_R4.1000G_AGR.Phe_155_1.AMR.GIA.dbGaP.txt.gz MVP_AMR.txt.gz
+mv MVP_R4.1000G_AGR.Phe_155_1.AFR.GIA.dbGaP.txt.gz MVP_AFR.txt.gz
+mv ***AOU
+mv ***GEL
+
+## unzip files
+gunzip finngen.gz
+gunzip trepo.tsv.gz
+gunzip BBJ.tsv.gz
+gunzip UKBB_variants.txt.gz
+gunzip plco.tsv.gz
+gunzip koges.tsv.gz
+gunzip bcm.txt.gz
+gunzip MVP_EUR.txt.gz
+gunzip MVP_AMR.txt.gz
+gunzip MVP_AFR.txt.gz
+gunzip **AOU
+gunzip ***GEL
+
+
+## rename finngen file
+mv finngen finngen.txt
+
+## check all the data
+head UKBB.txt ## has rsID, has EAF, in build 38, OR ----> need to calculate CIs and convert MAF to decimal
+head finngen.txt ## has rsID, has EAF, in build 38, beta ----> need to convert beta to OR+CIs
+head trepo.tsv ## has rsID, no EAF, in build 38, OR + CIs ----> need to add EAF
+head BBJ.tsv ## has rsID, has EAF, in build 37, beta ----> need to convert beta to OR+CIs _and_ liftover 37->38
+head decode.txt ## has rsID, has EAF, in build 38, OR ----> need to calculate CIs and convert MAF to decimal
+head intermountain.txt ## has rsID, has EAF, in build 38, OR ----> need to calculate CIs and convert MAF to decimal
+head plco.tsv ## has rsID, has EAF, in build 38, beta ----> need to convert beta to OR+CIs
+head koges.tsv ## has rsID, has EAF, in build 37, beta ----> need to convert beta to OR _and_ liftover 37->38
+head bcm.txt ## has rsID, has EAF, in build 37, beta ----> need to convert beta to OR _and_ liftover 37->38
+head TPMI.tsv ## in build 38 has EAF, uses beta and se
+head MVP_EUR.txt ## in build 38, has EAF, OR beta and CI
+head AOU ## in build38 but needs rsID
+head ***GEL

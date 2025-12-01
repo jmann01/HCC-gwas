@@ -1,0 +1,394 @@
+## colocalisation analyses - run locally
+
+##### ---- 
+##### ---- 
+##### ---- ##### ----
+##### ---- ##### ---- ##### ---- colocalisation analyses
+##### ---- ##### ----
+##### ---- 
+##### ---- 
+
+#setwd("/Users/jakemann/HCC_GWAS/coloc")
+setwd("~/Documents/HCC_GWAS/coloc")
+
+options(bitmapType='cairo')
+
+options(timeout=2000)
+library(fs)
+library(data.table)
+library(tidyverse)
+options(timeout=2000)
+library(tidyverse)
+library(R.utils)
+library(ggplot2)
+library(qqman)
+library(dplyr)
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+library(R.utils)
+library(ieugwasr)
+library(dplyr)
+library(stringr)
+library(plotly)
+library(ggtext)      
+
+## run coloc using gwasglue
+
+#usethis::edit_r_environ()
+#OPENGWAS_JWT=##
+# github token ##
+
+# installations
+library(ieugwasr)
+user()
+#BiocManager::install("VariantAnnotation")
+library(VariantAnnotation)
+#remotes::install_github("mrcieu/gwasvcf")
+library(gwasvcf)
+#devtools::install_bitbucket("matthijsknigge/mendelianRandomization")
+#library(mendelianRandomization)
+library(devtools)
+#install_github("qingyuanzhao/mr.raps")
+#install.packages("MendelianRandomization")
+library(MendelianRandomization)
+#devtools::install_github("mrcieu/gwasglue")
+library(gwasglue)
+#remotes::install_github("jrs95/gassocplot")
+library(gassocplot)
+#remotes::install_github("chr1swallace/coloc@main",build_vignettes=TRUE)
+library(coloc)
+#remotes::install_github("jrs95/geni.plots", build_vignettes = TRUE)
+library(geni.plots)
+#BiocManager::install("MungeSumstats")
+library(MungeSumstats)
+
+#setDTthreads(threads = 32)
+
+# convert all to vcfs for coloc
+suppressWarnings(suppressPackageStartupMessages({
+  library(gwasvcf)
+  library(VariantAnnotation)
+  library(dplyr)
+  library(magrittr)
+}))
+set_bcftools()
+
+# need to do the whole thing in grch37
+
+
+# get cirrhosis data - Ghouse (2024) in GrCh37
+#system("wget https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90319001-GCST90320000/GCST90319878/GCST90319878.tsv")
+cirrhosis_37 <- fread("GCST90319878.tsv")
+cirrhosis_37 <- cirrhosis_37 %>% dplyr::rename(CHR = chromosome, BP = base_pair_location, EA = effect_allele, NEA = other_allele, SE = standard_error, EAF = effect_allele_frequency, P = p_value, SNP = rsid, N= samplesize)
+cirrhosis_vcf <- cirrhosis_37 %$% create_vcf(chrom=CHR, pos=BP, nea=NEA, ea=EA, snp=SNP, ea_af=EAF, effect=beta, se=SE, pval=10^-P, n=N, name="a")
+writeVcf(cirrhosis_vcf, file="cirrhosis_vcf.vcf")
+rm(cirrhosis_37)
+rm(cirrhosis_38)
+rm(cirrhosis_vcf)
+
+
+# pull in METAL_all, lift over to 37, and make vcf
+METAL_all <- fread("/Users/jakemann/Documents/HCC_GWAS/Sumstats/METAL_all_sumstats_v2.txt.gz")
+METAL_all[, DIRECTION := NULL]
+METAL_all <- METAL_all %>%
+  filter(A1 %in% c("A","C","G","T"),
+         A2 %in% c("A","C","G","T"))
+METAL_all_37 <-liftover(METAL_all, convert_ref_genome = "hg19", ref_genome = "hg38")
+fwrite(METAL_all_37, "METAL_all_37.txt.gz", sep = "\t")
+METAL_all_vcf <- METAL_all_37 %$% create_vcf(chrom=CHR, pos=BP, nea=A1, ea=A2, snp=SNP, ea_af=FRQ, effect=BETA, se=SE, pval=10^-P, n=N, name="a")
+writeVcf(METAL_all_vcf, file="METAL_all_vcf.vcf")
+rm(METAL_all)
+rm(METAL_all_vcf)
+
+
+
+
+
+## back to terminal to fix the headers
+cd /Users/jakemann/Documents/HCC_GWAS/coloc
+
+# for cirrhosis
+/Users/jakemann/htslib-1.22.1/bgzip -f cirrhosis_vcf.vcf
+#/Users/jakemann/bcftools-1.22/bcftools view -h cirrhosis_vcf.vcf.gz > cirrhosis_vcf_header.txt
+# manually edit and update the header
+#/Users/jakemann/bcftools-1.22/bcftools view -h cirrhosis_vcf_header.txt > cirrhosis_vcf_header_only.vcf
+#/Users/jakemann/htslib-1.22.1/bgzip cirrhosis_vcf_header_only.vcf
+#/Users/jakemann/htslib-1.22.1/tabix -p vcf cirrhosis_vcf_header_only.vcf.gz
+/Users/jakemann/htslib-1.22.1/tabix -p vcf cirrhosis_vcf.vcf.gz
+/Users/jakemann/bcftools-1.22/bcftools concat -a -O z -o cirrhosis_vcf_edit.vcf.gz cirrhosis_vcf_header_only.vcf.gz cirrhosis_vcf.vcf.gz
+/Users/jakemann/htslib-1.22.1/tabix -p vcf cirrhosis_vcf_edit.vcf.gz
+/Users/jakemann/bcftools-1.22/bcftools view cirrhosis_vcf_edit.vcf.gz | head -n 200
+
+
+# for METAL_all
+/Users/jakemann/htslib-1.22.1/bgzip -f METAL_all_vcf.vcf
+#/Users/jakemann/bcftools-1.22/bcftools view -h METAL_all_vcf.vcf.gz > METAL_all_vcf_header.txt
+# manually edit and update the header
+#/Users/jakemann/bcftools-1.22/bcftools view -h METAL_all_vcf_header.txt > METAL_all_vcf_header_only.vcf
+#/Users/jakemann/htslib-1.22.1/bgzip METAL_all_vcf_header_only.vcf
+#/Users/jakemann/htslib-1.22.1/tabix -p vcf METAL_all_vcf_header_only.vcf.gz
+/Users/jakemann/htslib-1.22.1/tabix -p vcf METAL_all_vcf.vcf.gz
+/Users/jakemann/bcftools-1.22/bcftools concat -a -O z -o METAL_all_vcf_edit.vcf.gz METAL_all_vcf_header_only.vcf.gz METAL_all_vcf.vcf.gz
+/Users/jakemann/htslib-1.22.1/tabix -p vcf METAL_all_vcf_edit.vcf.gz
+/Users/jakemann/bcftools-1.22/bcftools view METAL_all_vcf_edit.vcf.gz | head -n 200
+
+
+# get regions for vcfs from sig loci
+sig_loci <- fread("/Users/jakemann/Documents/HCC_GWAS/FUMA_res/sig_genes.txt")
+nonsig_loci <- fread("/Users/jakemann/Documents/HCC_GWAS/FUMA_res/nonsig_genes.txt")
+
+
+library(biomaRt)
+# Connect to Ensembl Mart for GRCh37
+mart37 <- useEnsembl(
+  biomart = "ENSEMBL_MART_SNP",
+  dataset = "hsapiens_snp",
+  GRCh = 37
+)
+# Query for sig_rsID
+sig_rs_info <- getBM(
+  filters = "snp_filter",
+  values = sig_loci$rsID,
+  attributes = c("refsnp_id", "chr_name", "chrom_start", "chrom_end", "allele"),
+  mart = mart37
+)
+sig_rs_info <- sig_rs_info[grepl("^[0-9]+$", sig_rs_info$chr_name), ]
+sig_rs_info <- merge(sig_rs_info, sig_loci, by.x="refsnp_id", by.y="rsID")
+sig_rs_info <- sig_rs_info %>% arrange(chr, chrom_start)
+
+# Query for nonsig_rsID
+nonsig_rs_info <- getBM(
+  filters = "snp_filter",
+  values = nonsig_loci$rsID,
+  attributes = c("refsnp_id", "chr_name", "chrom_start", "chrom_end", "allele"),
+  mart = mart37
+)
+nonsig_rs_info <- nonsig_rs_info[grepl("^[0-9]+$", nonsig_rs_info$chr_name), ]
+nonsig_rs_info <- merge(nonsig_rs_info, nonsig_loci, by.x="refsnp_id", by.y="rsID")
+nonsig_rs_info <- nonsig_rs_info %>% arrange(chr, chrom_start)
+
+
+#####
+
+
+# run coloc
+suppressPackageStartupMessages(suppressWarnings({
+    library(gwasglue)
+    library(dplyr)
+    library(gassocplot)
+    library(coloc)
+}))
+
+
+## as loop for sig
+
+for (i in seq_len(nrow(sig_rs_info))) {
+  gene <- sig_rs_info$Gene[i]
+  rsid <- sig_rs_info$refsnp_id[i]
+  chr <- sig_rs_info$chr_name[i]
+  pos <- sig_rs_info$chrom_start[i]
+  
+  message("Processing ", gene, " (", rsid, ") ...")
+  
+  # Define region ±100 kb
+  chrpos <- paste0(chr, ":", pos - 100000, "-", pos + 100000)
+  
+  # Convert GWAS VCFs to coloc-compatible format
+  sig_out <- gwasvcf_to_coloc(
+    "METAL_all_vcf_edit.vcf.gz",
+    "cirrhosis_vcf_edit.vcf.gz",
+    chrpos
+  )
+  
+  # Clean and filter MAFs
+  sig_out[[1]]$MAF <- as.numeric(as.character(sig_out[[1]]$MAF))
+  sig_out[[2]]$MAF <- as.numeric(as.character(sig_out[[2]]$MAF))
+  
+  keep1 <- which(!is.na(sig_out[[1]]$MAF) & sig_out[[1]]$MAF > 0 & sig_out[[1]]$MAF < 1)
+  keep2 <- which(!is.na(sig_out[[2]]$MAF) & sig_out[[2]]$MAF > 0 & sig_out[[2]]$MAF < 1)
+  
+  sig_out[[1]] <- lapply(sig_out[[1]], `[`, keep1)
+  sig_out[[2]] <- lapply(sig_out[[2]], `[`, keep2)
+  
+  sig_out[[1]]$type <- "quant"
+  sig_out[[2]]$type <- "quant"
+  
+  # Run coloc
+  sig_res <- coloc::coloc.abf(sig_out[[1]], sig_out[[2]])
+  
+  # Write coloc summary
+  out_summary <- paste0(gene, "_coloc_res.txt")
+  write.table(sig_res[["summary"]],
+              file = out_summary,
+              sep = "\t",
+              quote = FALSE,
+              row.names = TRUE,
+              col.names = NA)
+  
+  # Skip figure for certain genes (e.g., HLA)
+  if (gene %in% c("HLA")) {
+    cat("⏭️ Skipping figure for", gene, "(", rsid, ")\n")
+    next  # skip to next iteration (skips figure but keeps coloc results)
+  }
+
+  # Create gassocplot object
+  sig_temp <- coloc_to_gassocplot(
+    sig_out,
+    bfile = "/Users/jakemann/Documents/HCC_GWAS/coloc/g1000_eur/g1000_eur",
+    plink_bin = "/Users/jakemann/plink/plink"
+  )
+  
+  sig_df <- as.data.frame(bind_cols(sig_temp$markers, sig_temp$z))
+  names(sig_df)[4:5] <- c("z_1", "z_2")
+  
+  sig_final <- list(data = sig_df, corr = sig_temp$corr)
+  
+  # Generate figure
+  sig_fig <- fig_region_stack(
+    data = sig_final$data,
+    traits = c("HCC", "Cirrhosis"),
+    corr = sig_final$corr,
+    build = 37,
+    highlights = rsid,
+    title_center = TRUE
+  )
+  
+  # Save figure
+  out_pdf <- paste0(gene, "_coloc_fig.pdf")
+  pdf(out_pdf, width = 15, height = 8)
+  print(sig_fig)
+  dev.off()
+  
+  message("✅ Finished ", gene)
+}
+
+
+## for suggestive genes
+
+
+for (i in seq_len(nrow(nonsig_rs_info))) {
+  gene <- nonsig_rs_info$Gene[i]
+  rsid <- nonsig_rs_info$refsnp_id[i]
+  chr <- nonsig_rs_info$chr_name[i]
+  pos <- nonsig_rs_info$chrom_start[i]
+
+  message("Processing ", gene, " (", rsid, ") ...")
+  
+  # Define region ±100 kb
+  chrpos <- paste0(chr, ":", pos - 100000, "-", pos + 100000)
+  
+  # Convert GWAS VCFs to coloc-compatible format
+  nonsig_out <- gwasvcf_to_coloc(
+    "METAL_all_vcf_edit.vcf.gz",
+    "cirrhosis_vcf_edit.vcf.gz",
+    chrpos
+  )
+  
+  # Clean and filter MAFs
+  nonsig_out[[1]]$MAF <- as.numeric(as.character(nonsig_out[[1]]$MAF))
+  nonsig_out[[2]]$MAF <- as.numeric(as.character(nonsig_out[[2]]$MAF))
+  
+  keep1 <- which(!is.na(nonsig_out[[1]]$MAF) & nonsig_out[[1]]$MAF > 0 & nonsig_out[[1]]$MAF < 1)
+  keep2 <- which(!is.na(nonsig_out[[2]]$MAF) & nonsig_out[[2]]$MAF > 0 & nonsig_out[[2]]$MAF < 1)
+  
+  nonsig_out[[1]] <- lapply(nonsig_out[[1]], `[`, keep1)
+  nonsig_out[[2]] <- lapply(nonsig_out[[2]], `[`, keep2)
+  
+  nonsig_out[[1]]$type <- "quant"
+  nonsig_out[[2]]$type <- "quant"
+  
+  # Run coloc
+  nonsig_res <- coloc::coloc.abf(nonsig_out[[1]], nonsig_out[[2]])
+  
+  # Write coloc summary
+  out_summary <- paste0(gene, "_coloc_res.txt")
+  write.table(nonsig_res[["summary"]],
+              file = out_summary,
+              sep = "\t",
+              quote = FALSE,
+              row.names = TRUE,
+              col.names = NA)
+  
+  # Skip figure for certain genes (e.g., HLA)
+  if (gene %in% c("TSHB", "RBMS3", "NCS1", "DOCK1")) {
+    cat("⏭️ Skipping figure for", gene, "(", rsid, ")\n")
+    next  # skip to next iteration (skips figure but keeps coloc results)
+  }
+
+  # Create gassocplot object
+  nonsig_temp <- coloc_to_gassocplot(
+    nonsig_out,
+    bfile = "/Users/jakemann/Documents/HCC_GWAS/coloc/g1000_eur/g1000_eur",
+    plink_bin = "/Users/jakemann/plink/plink"
+  )
+  
+  nonsig_df <- as.data.frame(bind_cols(nonsig_temp$markers, nonsig_temp$z))
+  names(nonsig_df)[4:5] <- c("z_1", "z_2")
+  
+  nonsig_final <- list(data = nonsig_df, corr = nonsig_temp$corr)
+  
+  # Generate figure
+  nonsig_fig <- fig_region_stack(
+    data = nonsig_final$data,
+    traits = c("HCC", "Cirrhosis"),
+    corr = nonsig_final$corr,
+    build = 37,
+    highlights = rsid,
+    title_center = TRUE
+  )
+  
+  # Save figure
+  out_pdf <- paste0(gene, "_coloc_fig.pdf")
+  pdf(out_pdf, width = 15, height = 8)
+  print(nonsig_fig)
+  dev.off()
+  
+  message("✅ Finished ", gene)
+}
+
+
+## pull together all coloc results into a table
+# List all *_coloc_res.txt files in your working directory
+files <- list.files(pattern = "_coloc_res\\.txt$")
+
+# Read and combine them
+coloc_summary <- lapply(files, function(f) {
+  df <- read_tsv(f, col_names = FALSE)
+  gene <- sub("_coloc_res\\.txt$", "", f)  # extract gene name from filename
+  df <- tibble(Gene = gene,
+               Metric = df$X1,
+               Value = as.numeric(df$X2))
+  return(df)
+}) %>% bind_rows()
+
+# Reshape into wide format: one row per gene
+coloc_summary_wide <- coloc_summary %>%
+  tidyr::pivot_wider(names_from = Metric, values_from = Value)
+
+coloc_summary_wide$Gene <- trimws(as.character(coloc_summary_wide$Gene))
+sig_rs_info$Gene <- trimws(as.character(sig_rs_info$Gene))
+nonsig_rs_info$Gene <- trimws(as.character(nonsig_rs_info$Gene))
+
+# --- subset coloc results for sig and nonsig genes ---
+coloc_sig <- coloc_summary_wide %>%
+  dplyr::filter(Gene %in% sig_rs_info$Gene)
+coloc_sig <- coloc_sig[, colSums(!is.na(coloc_sig)) > 0]
+coloc_sig <- coloc_sig %>% dplyr::rename(Locus = Gene)
+
+coloc_nonsig <- coloc_summary_wide %>%
+  dplyr::filter(Gene %in% nonsig_rs_info$Gene)
+coloc_nonsig <- coloc_nonsig[, colSums(!is.na(coloc_nonsig)) > 0]
+coloc_nonsig <- coloc_nonsig %>% dplyr::rename(Locus = Gene)
+coloc_all <- bind_rows(coloc_sig, coloc_nonsig)
+
+# write outputs
+write_tsv(coloc_sig, "coloc_summary_sig_genes.tsv")
+write_tsv(coloc_nonsig, "coloc_summary_nonsig_genes.tsv")
+write_tsv(coloc_all, "coloc_summary_with_groups.tsv")
+
+
+
+
+
+
