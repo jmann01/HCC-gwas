@@ -1,0 +1,16 @@
+study	ancestry	metal_weight	n_cases	n_controls	source
+AOU	Mixed	62559	368	291385	SupTables_corrected_clean.xlsx SupTab1
+MVP_EUR	EUR	484820	2852	447587	SupTables_corrected_clean.xlsx SupTab1
+MVP_AFR	AFR	166079	977	120676	SupTables_corrected_clean.xlsx SupTab1
+MVP_AMR	AMR	107087	630	59146	SupTables_corrected_clean.xlsx SupTab1
+KoGES	EAS	7819	46	72252	SupTables_corrected_clean.xlsx SupTab1
+BBJ	EAS	317191	1866	195745	SupTables_corrected_clean.xlsx SupTab1
+Finngen	EUR	166938	982	286608	SupTables_corrected_clean.xlsx SupTab1
+plco	Mixed	25669	151	56413	SupTables_corrected_clean.xlsx SupTab1
+bcm	EUR	186269	1872	2907	SupTables_corrected_clean.xlsx SupTab1
+CKBB	EAS	113041	665	75355	SupTables_corrected_clean.xlsx SupTab1
+UKBB	EUR	63579	374	396369	SupTables_corrected_clean.xlsx SupTab1
+decode	EUR	69019	406	396414	SupTables_corrected_clean.xlsx SupTab1
+intermountain	EUR	13769	81	26333	SupTables_corrected_clean.xlsx SupTab1
+Trepo	EUR	146992	1649	2391	SupTables_corrected_clean.xlsx SupTab1
+TPMI	EAS	812033	4778	286102	SupTables_corrected_clean.xlsx SupTab1
